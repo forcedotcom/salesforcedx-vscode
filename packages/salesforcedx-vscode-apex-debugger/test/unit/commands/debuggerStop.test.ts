@@ -5,11 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { Mock as VitestMock } from 'vitest';
-import { AuthInfo, Connection } from '@salesforce/core';
+import { vi, type Mock as VitestMock } from 'vitest';
 import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
 import * as effectExtUtils from '@salesforce/effect-ext-utils';
+import { Sessions } from '@salesforce/sf-core';
+import { ServicesLayer, SfCipherLayer } from '@salesforce/sf-core/node';
 import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as Layer from 'effect/Layer';
@@ -25,10 +28,30 @@ import {
 import * as vscode from 'vscode';
 import { debuggerStop } from '../../../src/commands/debuggerStop';
 
-vi.mock('@salesforce/core', () => ({
-  AuthInfo: { create: vi.fn() },
-  Connection: { create: vi.fn() }
-}));
+const toolingResponse = vi.fn<(method: string, url: URL, authorization?: string, body?: string) => Response>();
+
+const sessionsLayer = Sessions.layer.pipe(
+  Layer.provide([
+    ServicesLayer,
+    SfCipherLayer,
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request, url) =>
+        Effect.sync(() =>
+          HttpClientResponse.fromWeb(
+            request,
+            toolingResponse(
+              request.method,
+              url,
+              request.headers.authorization,
+              request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : undefined
+            )
+          )
+        )
+      )
+    )
+  ])
+);
 
 const SessionPageSchema = QueryEnvelope(Schema.Struct({ Id: Schema.String }));
 type QueryResult = typeof SessionPageSchema.Encoded;
@@ -69,6 +92,7 @@ const providerLayer = (
   isvUrl?: string
 ) =>
   Layer.mergeAll(
+    sessionsLayer,
     Layer.succeed(effectExtUtils.ExtensionProviderService, {
       getServicesApi: Effect.succeed({
         v2: {
@@ -193,28 +217,24 @@ describe('debuggerStop', () => {
   it('rejects an invalid ISV query page before updating a session', async () => {
     const invalidPage = { done: false, totalSize: 1, records: [{ Id: '07aXX0000000002' }] };
     expect(Schema.is(SessionPageSchema)(invalidPage)).toBe(false);
-    const { conn, update } = makeConnection(() => Promise.resolve(invalidPage as unknown as QueryResult));
-    (AuthInfo.create as VitestMock).mockResolvedValue({});
-    (Connection.create as VitestMock).mockResolvedValue(conn);
+    toolingResponse.mockImplementation(() => Response.json(invalidPage));
 
     const error = await runFlipped(
-      conn,
+      undefined,
       () => Promise.reject(new Error('QueryService should not be used for ISV')),
       'fakeSessionId',
       'https://na1.salesforce.com'
     );
 
     expect(error).toMatchObject({ _tag: 'DebuggerSessionQueryError' });
-    expect(update).not.toHaveBeenCalled();
+    expect(toolingResponse.mock.calls.map(([method]) => method)).not.toContain('PATCH');
   });
 
   it('builds an ISV connection from org-isv-debugger-sid/url when present instead of using target-org', async () => {
-    const { conn, toolingQuery, sobject, update } = makeConnection(() =>
-      Promise.resolve({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000002' }] })
-    );
-    const mockAuthInfo = {};
-    (AuthInfo.create as VitestMock).mockResolvedValue(mockAuthInfo);
-    (Connection.create as VitestMock).mockResolvedValue(conn);
+    toolingResponse
+      .mockImplementationOnce(() => Response.json([{ label: 'Winter', url: '/services/data/v67.0', version: '67.0' }]))
+      .mockImplementationOnce(() => Response.json({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000002' }] }))
+      .mockImplementationOnce(() => new Response(null, { status: 204 }));
 
     await run(
       undefined,
@@ -223,18 +243,19 @@ describe('debuggerStop', () => {
       'https://na1.salesforce.com'
     );
 
-    expect(AuthInfo.create).toHaveBeenCalledWith({
-      accessTokenOptions: {
-        accessToken: 'fakeSessionId',
-        loginUrl: 'https://na1.salesforce.com',
-        instanceUrl: 'https://na1.salesforce.com'
-      }
-    });
-    expect(Connection.create).toHaveBeenCalledWith({ authInfo: mockAuthInfo });
     expect(query).not.toHaveBeenCalled();
-    expect(toolingQuery).toHaveBeenCalledWith("SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1");
-    expect(sobject).toHaveBeenCalledWith('ApexDebuggerSession');
-    expect(update).toHaveBeenCalledWith({ Id: '07aXX0000000002', Status: 'Detach' });
+    const [, [queryMethod, queryUrl, queryAuth], [patchMethod, patchUrl, patchAuth, patchBody]] =
+      toolingResponse.mock.calls;
+    expect(queryMethod).toBe('GET');
+    expect(queryUrl.origin + queryUrl.pathname).toBe('https://na1.salesforce.com/services/data/v67.0/tooling/query');
+    expect(queryUrl.searchParams.get('q')).toBe("SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1");
+    expect(queryAuth).toBe('Bearer fakeSessionId');
+    expect(patchMethod).toBe('PATCH');
+    expect(patchUrl.href).toBe(
+      'https://na1.salesforce.com/services/data/v67.0/tooling/sobjects/ApexDebuggerSession/07aXX0000000002'
+    );
+    expect(patchAuth).toBe('Bearer fakeSessionId');
+    expect(patchBody).toBe(JSON.stringify({ Status: 'Detach' }));
     expect(showSuccessNotification).toHaveBeenCalledWith(
       'SFDX: Stop Apex Debugger Session',
       'Apex Debugger session stopped.',

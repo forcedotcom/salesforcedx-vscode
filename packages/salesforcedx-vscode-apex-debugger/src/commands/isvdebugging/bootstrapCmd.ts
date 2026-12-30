@@ -4,7 +4,6 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import { Global } from '@salesforce/core/global';
 import { ExtensionProviderService, getMessageFromError } from '@salesforce/effect-ext-utils';
 import * as Arr from 'effect/Array';
 import * as Duration from 'effect/Duration';
@@ -35,12 +34,11 @@ type InstalledPackageInfo = {
 const ISVDEBUGGER = 'isvdebuggermdapitmp';
 const INSTALLED_PACKAGES = 'installed-packages';
 const PACKAGE_XML = 'package.xml';
-const TOOLS = 'tools';
 
 /** `.sfdx/tools`, relative to a project root. bootstrap is the only consumer of this shape (the retrieve CLI
  * flags below want it project-relative, not the absolute workspace-anchored ProjectService.getToolsFolder),
  * so it lives here. */
-const relativeToolsFolder = () => path.join(Global.STATE_FOLDER, TOOLS);
+const RELATIVE_TOOLS_FOLDER = '.sfdx/tools';
 
 /** `sf project retrieve start` (org-wide ApexClass/ApexTrigger + per-package source) routinely runs several
  * minutes on real subscriber orgs; simpleExec's default 30s timeout would kill bootstrap mid-flow. Override it
@@ -67,9 +65,9 @@ const APEX_RETRIEVE_PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </types>
 </Package>`;
 
-const relativeMetadataTempPath = () => path.join(relativeToolsFolder(), ISVDEBUGGER);
+const relativeMetadataTempPath = () => path.join(RELATIVE_TOOLS_FOLDER, ISVDEBUGGER);
 const relativeApexPackageXmlPath = () => path.join(relativeMetadataTempPath(), PACKAGE_XML);
-const relativeInstalledPackagesPath = () => path.join(relativeToolsFolder(), INSTALLED_PACKAGES);
+const relativeInstalledPackagesPath = () => path.join(RELATIVE_TOOLS_FOLDER, INSTALLED_PACKAGES);
 
 const OrgNamespaceQueryResponse = Schema.Struct({
   result: Schema.Struct({ records: Schema.Array(Schema.Unknown) })

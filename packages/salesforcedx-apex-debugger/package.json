@@ -14,7 +14,6 @@
   ],
   "dependencies": {
     "@effect/platform-node": "^4.2.1",
-    "@salesforce/core": "^9.4.1",
     "@salesforce/effect-schemas": "^1.2.0",
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/sf-core": "^0.6.1",

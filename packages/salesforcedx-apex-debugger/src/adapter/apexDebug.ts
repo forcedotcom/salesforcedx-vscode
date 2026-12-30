@@ -6,10 +6,8 @@
  */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 
-import { Org } from '@salesforce/core';
-import { ConfigAggregator } from '@salesforce/core/configAggregator';
-import { getErrorMessage, type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
-import { type Session, Sessions } from '@salesforce/sf-core';
+import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { resolveOrg, type Session, Sessions } from '@salesforce/sf-core';
 import {
   DebugSession,
   Event,
@@ -34,7 +32,10 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
-import { isNull } from 'effect/Predicate';
+import * as Option from 'effect/Option';
+import { isNull, isTagged } from 'effect/Predicate';
+import * as Redacted from 'effect/Redacted';
+import * as Result from 'effect/Result';
 import * as os from 'node:os';
 import { URI, Utils } from 'vscode-uri';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
@@ -58,12 +59,11 @@ import {
   LIST_EXCEPTION_BREAKPOINTS_REQUEST,
   SALESFORCE_EXCEPTION_PREFIX,
   SEND_METRIC_EVENT,
-  SF_CONFIG_ISV_DEBUGGER_SID,
-  SF_CONFIG_ISV_DEBUGGER_URL,
   SHOW_MESSAGE_EVENT,
   TRIGGER_EXCEPTION_PREFIX
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
+import { getIsvDebuggerCredentials } from '../core/debuggerConfig';
 import { SessionService } from '../core/sessionService';
 import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuilder } from '../core/streamingClient';
 import { StreamingService } from '../core/streamingService';
@@ -105,30 +105,6 @@ export type SetExceptionBreakpointsArguments = {
 };
 
 export const toCommaSeparatedString = (values?: string[]): string => Arr.dedupe(values ?? []).join(',');
-
-const getTargetOrgConnection = async (projectPath: string) => {
-  const configAggregator = await ConfigAggregator.create({ projectPath });
-  const targetOrg = configAggregator.getPropertyValue<string>('target-org');
-  if (!targetOrg) {
-    throw new Error(nls.localize('no_target_org_found'));
-  }
-  try {
-    const org = await Org.create({ aliasOrUsername: targetOrg });
-    if (!org) {
-      throw new Error(nls.localize('could_not_create_org_using_target_org'));
-    }
-    const conn = org.getConnection();
-    if (!conn) {
-      throw new Error(nls.localize('could_not_get_connection_using_org'));
-    }
-    if (!conn.instanceUrl || !conn.accessToken) {
-      throw new Error(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
-    }
-    return { instanceUrl: conn.instanceUrl, accessToken: conn.accessToken };
-  } catch (error) {
-    throw new Error(`${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`);
-  }
-};
 
 export class ApexDebugStackFrameInfo {
   public readonly requestId: string;
@@ -606,13 +582,12 @@ export class ApexDebug extends LoggingDebugSession {
       return this.sendResponse(response);
     }
     try {
-      if (args.connectType === CONNECT_TYPE_ISV_DEBUGGER) {
-        const configAggregator: ConfigAggregator = await ConfigAggregator.create({
-          projectPath: args.salesforceProject
-        });
-        const isvDebuggerSid = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_SID);
-        const isvDebuggerUrl = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_URL);
-        if (isvDebuggerSid === undefined || isvDebuggerUrl === undefined) {
+      const isv = args.connectType === CONNECT_TYPE_ISV_DEBUGGER;
+      const runtime = makeToolingRuntime(args.salesforceProject, this.myRequestService.proxyUrl);
+      this.toolingRuntime = runtime;
+      if (isv) {
+        const credentials = await runtime.runPromise(getIsvDebuggerCredentials());
+        if (Option.isNone(credentials)) {
           response.message = nls.localize('invalid_isv_project_config');
           // telemetry for the case where the org-isv-debugger-sid and/or org-isv-debugger-url config variable is not set
           this.sendEvent(
@@ -623,17 +598,26 @@ export class ApexDebug extends LoggingDebugSession {
           );
           return this.sendResponse(response);
         }
-        this.myRequestService.instanceUrl = isvDebuggerUrl;
-        this.myRequestService.accessToken = isvDebuggerSid;
+        this.myRequestService.instanceUrl = credentials.value.instanceUrl;
+        this.myRequestService.accessToken = credentials.value.accessToken;
       } else {
-        try {
-          const conn = await getTargetOrgConnection(args.salesforceProject);
-          this.myRequestService.instanceUrl = conn.instanceUrl;
-          this.myRequestService.accessToken = conn.accessToken;
-        } catch (error) {
-          response.message = getErrorMessage(error);
+        const session = await resolveOrg({ default: true }, args.salesforceProject).pipe(
+          Effect.flatMap(org => Sessions.use(sessions => sessions.session(org))),
+          Effect.mapError(error =>
+            isTagged(error, 'TargetOrgNotSet')
+              ? nls.localize('no_target_org_found')
+              : `${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`
+          ),
+          Effect.result,
+          runtime.runPromise
+        );
+        if (Result.isFailure(session)) {
+          response.message = session.failure;
           return this.sendResponse(response);
         }
+        this.toolingSession = session.success;
+        this.myRequestService.instanceUrl = this.toolingSession.instanceUrl.origin;
+        this.myRequestService.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
       }
 
       const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
@@ -641,11 +625,12 @@ export class ApexDebug extends LoggingDebugSession {
         return this.sendResponse(response);
       }
 
-      const { instanceUrl, accessToken, proxyUrl } = this.myRequestService;
-      this.toolingRuntime = makeToolingRuntime(proxyUrl);
-      this.toolingSession = await Sessions.use(sessions =>
-        sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken })
-      ).pipe(Effect.scoped, this.toolingRuntime.runPromise);
+      if (isv) {
+        const { instanceUrl, accessToken } = this.myRequestService;
+        this.toolingSession = await runtime.runPromise(
+          Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
+        );
+      }
       const sessionId = await this.mySessionService
         .withUserFilter(toCommaSeparatedString(args.userIdFilter))
         .withEntryFilter(args.entryPointFilter)
@@ -655,7 +640,7 @@ export class ApexDebug extends LoggingDebugSession {
         response.success = true;
         this.printToDebugConsole(nls.localize('session_started_text', sessionId));
         // telemetry for the case where the ISV debugger started successfully
-        if (args.connectType === CONNECT_TYPE_ISV_DEBUGGER) {
+        if (isv) {
           this.sendEvent(
             new Event(SEND_METRIC_EVENT, {
               subject: nls.localize('isv_debugger_launched_successfully'),

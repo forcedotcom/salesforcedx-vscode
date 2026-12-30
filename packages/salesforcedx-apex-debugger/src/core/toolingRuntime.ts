@@ -5,38 +5,51 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { layerNodeHttpOptions } from '@effect/platform-node/NodeHttpClient';
 import { Sessions } from '@salesforce/sf-core';
-import { SdkUserAgentLayer, ServicesLayer, SfCipherLayer } from '@salesforce/sf-core/node';
-import * as Config from 'effect/Config';
-import * as ConfigProvider from 'effect/ConfigProvider';
+import {
+  AliasesLayer,
+  DpopLayer,
+  FileLockLayer,
+  JwtRs256Layer,
+  SandboxAffiliationsLayer,
+  SdkUserAgentLayer,
+  ServicesLayer,
+  SfCipherLayer,
+  SfdxHomeLayer,
+  SfProjectLayer
+} from '@salesforce/sf-core/node';
+import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
+import { debuggerConfigLayer } from './debuggerConfig';
+import { toolingHttpLayer } from './toolingHttpLayer';
 
-const proxyEnvConfig = Config.schema(
-  Schema.Struct({
-    HTTP_PROXY: Schema.optional(Schema.String),
-    HTTPS_PROXY: Schema.optional(Schema.String),
-    NO_PROXY: Schema.optional(Schema.String),
-    http_proxy: Schema.optional(Schema.String),
-    https_proxy: Schema.optional(Schema.String),
-    no_proxy: Schema.optional(Schema.String)
-  })
-);
-
-export const makeToolingRuntime = (proxyUrl?: string) => {
-  // Read the current environment for each session instead of reusing Effect's cached default.
-  const httpClientLayer = Layer.unwrap(
-    proxyEnvConfig.pipe(
-      Config.map(proxyEnv =>
-        layerNodeHttpOptions({
-          proxyEnv: proxyUrl ? { ...proxyEnv, http_proxy: proxyUrl, https_proxy: proxyUrl } : proxyEnv
-        })
-      )
-    )
-  ).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv())));
-  return ManagedRuntime.make(
-    Sessions.layer.pipe(Layer.provide([httpClientLayer, SdkUserAgentLayer, ServicesLayer, SfCipherLayer]))
+export const toolingSessionsLayer = (proxyUrl?: string) =>
+  Sessions.layer.pipe(
+    Layer.provide([
+      toolingHttpLayer(proxyUrl),
+      SdkUserAgentLayer,
+      ServicesLayer,
+      SfCipherLayer,
+      SfdxHomeLayer,
+      FileLockLayer.pipe(Layer.provide(ServicesLayer)),
+      JwtRs256Layer,
+      DpopLayer
+    ])
   );
-};
+
+export const makeToolingRuntime = (projectPath: string, proxyUrl?: string) =>
+  ManagedRuntime.make(
+    Layer.mergeAll(
+      toolingSessionsLayer(proxyUrl),
+      debuggerConfigLayer(projectPath),
+      AliasesLayer,
+      SandboxAffiliationsLayer,
+      SfProjectLayer,
+      ServicesLayer,
+      SfCipherLayer,
+      SfdxHomeLayer,
+      Layer.effect(Scope.Scope, Effect.scope)
+    )
+  );
