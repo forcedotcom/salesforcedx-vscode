@@ -73,6 +73,29 @@ describe('Tag', () => {
     });
   });
 
+  describe('markup names', () => {
+    it.each([
+      ['foo2Bar', 'c-foo2-bar'],
+      ['todoItem', 'c-todo-item'],
+      ['my_component', 'c-my_component'],
+      ['myComp_name', 'c-my-comp_name'],
+      ['myURLValue', 'c-my-u-r-l-value']
+    ])('maps %s to LWC name %s', async (name, expected) => {
+      const tag = await createTag({ file: join('lwc', name, `${name}.js`) });
+      expect(getLwcName(tag)).toBe(expected);
+    });
+
+    it.each([
+      ['todo_item', 'c:todoItem'],
+      ['foo_2_bar', 'c:foo2Bar'],
+      ['myComponent', 'c:myComponent'],
+      ['myURLValue', 'c:myURLValue']
+    ])('maps %s to Aura name %s', async (name, expected) => {
+      const tag = await createTag({ file: join('lwc', name, `${name}.js`) });
+      expect(getAuraName(tag)).toBe(expected);
+    });
+  });
+
   describe('.fromFile', () => {
     it('creates a tag from a lwc .js file', async () => {
       const tag: Tag | null = await createTagFromFile(filepath, sfdxFileSystemAccessor);

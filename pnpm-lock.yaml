@@ -892,9 +892,6 @@ importers:
       babel-types:
         specifier: ^6.26.0
         version: 6.26.0
-      change-case:
-        specifier: ^4.1.1
-        version: 4.1.2
       comment-parser:
         specifier: ^0.7.6
         version: 0.7.6

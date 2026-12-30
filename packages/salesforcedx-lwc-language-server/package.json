@@ -112,7 +112,6 @@
     "@salesforce/schema": "^0.0.21",
     "@salesforce/vscode-i18n": "workspace:*",
     "babel-types": "^6.26.0",
-    "change-case": "^4.1.1",
     "comment-parser": "^0.7.6",
     "effect": "^4.2.2",
     "ejs": "^3.1.10",

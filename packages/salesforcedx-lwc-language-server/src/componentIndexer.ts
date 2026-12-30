@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { kebabcaseToCamelcase } from '@lwc/template-compiler';
 import {
   type WorkspaceType,
   readJsonSync,
@@ -15,9 +16,9 @@ import {
   Logger,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
-import { snakeCase, camelCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
 import { isNotNull } from 'effect/Predicate';
+import * as String from 'effect/String';
 import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
 import { URI, Utils } from 'vscode-uri';
@@ -205,10 +206,10 @@ export default class ComponentIndexer {
       }
       const { delimiter, name } = matches.groups;
       if (delimiter === AURA_DELIMITER && !/[-_]+/.test(name)) {
-        return this.tags.get(name) ?? this.tags.get(snakeCase(name)) ?? null;
+        return this.tags.get(name) ?? this.tags.get(String.camelToSnake(name)) ?? null;
       }
       if (delimiter === LWC_DELIMITER) {
-        return this.tags.get(name) ?? this.tags.get(camelCase(name)) ?? null;
+        return this.tags.get(name) ?? this.tags.get(kebabcaseToCamelcase(`c-${name}`).slice(2)) ?? null;
       }
       return this.tags.get(query) ?? null;
     } catch {
