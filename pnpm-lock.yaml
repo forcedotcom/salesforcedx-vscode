@@ -822,9 +822,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      ejs:
-        specifier: ^3.1.10
-        version: 3.1.10
       vscode-languageserver:
         specifier: ^9.0.1
         version: 9.0.1
@@ -841,9 +838,6 @@ importers:
       '@lwc/engine-dom':
         specifier: ^8.26.2
         version: 8.26.2
-      '@types/ejs':
-        specifier: ^3.1.5
-        version: 3.1.5
       '@types/vscode':
         specifier: 1.90.0
         version: 1.90.0
@@ -901,9 +895,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      ejs:
-        specifier: ^3.1.10
-        version: 3.1.10
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2
@@ -920,9 +911,6 @@ importers:
       '@types/babel-types':
         specifier: ^7.0.8
         version: 7.0.16
-      '@types/ejs':
-        specifier: ^3.1.5
-        version: 3.1.5
       colormin:
         specifier: 1.1.2
         version: 1.1.2
@@ -5145,9 +5133,6 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
-
-  '@types/ejs@3.1.5':
-    resolution: {integrity: sha512-nv+GSx77ZtXiJzwKdsASqi+YQ5Z7vwHsTP0JY2SiQgjGckkBRKZnk8nIM+7oUZ1VCtuTz0+By4qVR7fqzp/Dfg==}
 
   '@types/es-aggregate-error@1.0.6':
     resolution: {integrity: sha512-qJ7LIFp06h1QE1aVxbVd+zJP2wdaugYXYfd6JxsyRMrYHaxb6itXPogW2tz+ylUJ1n1b+JF1PHyYCfYHm0dvUg==}
@@ -15833,8 +15818,6 @@ snapshots:
   '@types/css-tree@2.3.11': {}
 
   '@types/deep-eql@4.0.2': {}
-
-  '@types/ejs@3.1.5': {}
 
   '@types/es-aggregate-error@1.0.6':
     dependencies:
