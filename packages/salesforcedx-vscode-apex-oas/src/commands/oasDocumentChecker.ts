@@ -40,11 +40,11 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
       );
   const api = yield* (yield* ExtensionProviderService).getServicesApi;
   const fsService = yield* api.v2.services.FsService;
-  const { xml: registrationXml, root: registration } = yield* fsService.readFile(xmlFilePath).pipe(
-    Effect.flatMap(xml => Effect.fromResult(Xml.parse(xml)).pipe(Effect.map(root => ({ xml, root })))),
+  const xml = yield* fsService.readFile(xmlFilePath).pipe(Effect.mapError(invalidRegistration));
+  const registration = yield* Effect.fromResult(Xml.parse(xml)).pipe(
     Effect.mapError(invalidRegistration),
     Effect.filterOrFail(
-      ({ root }) =>
+      root =>
         root.name === externalServiceRegistrationElementName &&
         Schema.is(RegistrationProviderType)(readTextField(root, 'registrationProviderType')?.trim()),
       invalidRegistration
@@ -52,8 +52,8 @@ const readOpenApiDocument = Effect.fn('ApexOas.OasChecker.readOpenApiDocument')(
   );
   if (!isEmbedded) return { yaml: yield* fsService.readFile(fullPath) };
 
-  const yaml = readTextField(registration, 'schema');
-  return yaml?.trim() ? { yaml, registrationXml } : undefined;
+  const schema = readTextField(registration, 'schema');
+  return schema?.trim() ? { yaml: schema, embeddedXml: xml } : undefined;
 });
 
 /**
@@ -80,12 +80,12 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
     return yield* new OasValidationFailed({ message: nls.localize('no_oas_doc_in_file') });
   }
 
-  const { yaml, registrationXml } = openApiDocument;
+  const { yaml, embeddedXml } = openApiDocument;
   const diagnostics = yield* validateOasYaml(yaml);
   yield* createProblemTabEntriesForOasDocument(
     fullPath,
     diagnostics,
-    registrationXml === undefined ? undefined : { xml: registrationXml, yaml }
+    embeddedXml === undefined ? undefined : { xml: embeddedXml, yaml }
   );
 
   yield* notificationMode.showSuccessNotification(
