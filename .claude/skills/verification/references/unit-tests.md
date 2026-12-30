@@ -4,16 +4,12 @@ description: Running unit tests
 
 # Unit Tests
 
-Unit tests live under `test/unit` (Vitest). Jest only for `test/integration`.
+Vitest unit tests: typically under `test/unit`.
 
-Use `npm run test` — always from repo root.
+From the repository root:
 
-Single workspace: `npm run test -w <npm package name here>`
+- All suites: `pnpm test`
+- Single package: `pnpm --filter <package-name> test`
+- Single file: `pnpm --filter <package-name> run test -- test/unit/path/to/file.test.ts`
 
 Permission to run unit tests without asking: always.
-
-One Vitest file:
-
-```bash
-npm exec -w <npm-package-name> -- vitest run test/unit/path/to/file.test.ts
-```

@@ -7,5 +7,5 @@
     "strictNullChecks": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.json", "src/resources/**/*.json", "typings/*.d.ts", "jest/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.json", "src/resources/**/*.json", "typings/*.d.ts"]
 }

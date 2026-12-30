@@ -18,7 +18,6 @@ src/**
 tsconfig.json
 coverage
 esbuild.config.mjs
-jest.config.js
 node_modules
 # do not reach outside the package
 ../../**
