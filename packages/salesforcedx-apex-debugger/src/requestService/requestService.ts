@@ -141,16 +141,16 @@ export class RequestService {
     const proxyAuthorization = this.proxyAuthorization || undefined;
     const tls = { rejectUnauthorized: this.proxyStrictSSL };
     return Effect.gen(function* () {
-      const dispatcher = yield* proxyUrl
-        ? Effect.acquireRelease(
-            Effect.try({
-              try: () =>
-                new Undici.ProxyAgent({ uri: proxyUrl, token: proxyAuthorization, proxyTls: tls, requestTls: tls }),
-              catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
-            }),
-            agent => Effect.promise(() => agent.destroy())
-          )
-        : NodeHttpClient.makeDispatcher;
+      const dispatcher = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () =>
+            proxyUrl
+              ? new Undici.ProxyAgent({ uri: proxyUrl, token: proxyAuthorization, proxyTls: tls, requestTls: tls })
+              : new Undici.EnvHttpProxyAgent(),
+          catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
+        }),
+        agent => Effect.promise(() => agent.destroy())
+      );
       const client = yield* NodeHttpClient.makeUndici.pipe(
         Effect.provideService(
           NodeHttpClient.Dispatcher,
