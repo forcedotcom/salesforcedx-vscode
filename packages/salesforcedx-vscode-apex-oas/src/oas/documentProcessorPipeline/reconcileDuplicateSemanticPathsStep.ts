@@ -6,65 +6,27 @@
  */
 import type { ProcessorInputOutput } from './processorStep';
 import * as Effect from 'effect/Effect';
-import { JSONPath } from 'jsonpath-plus';
 import type { OpenAPIV3 } from 'openapi-types';
+import { childObjects, visitObjects } from '../documentTraversal';
 
-const getPathsToFix = (yaml: OpenAPIV3.Document): Record<string, string> => {
-  const paths = JSONPath<Record<string, OpenAPIV3.PathItemObject>>({
-    path: '$.paths',
-    json: yaml,
-    resultType: 'value'
-  })[0];
-
-  return Object.keys(paths)
-    .filter(path => path.match(/\{[^}]+}/))
-    .reduce<Record<string, string>>((acc, path, _index, thePaths) => {
-      const toPath = thePaths[0];
-      acc[path] = toPath;
-      return acc;
-    }, {});
-};
-
-const getNameFromPath = (path: string): string | undefined => {
-  const match = path.match(/\{([^}]+)}/);
-  return match ? match[1] : undefined;
-};
+const getNameFromPath = (path: string): string | undefined => /\{([^}]+)}/.exec(path)?.[1];
 
 const resolvePathsThatAreSemanticallyEqual = (doc: OpenAPIV3.Document): OpenAPIV3.Document => {
-  const newPaths: Record<string, OpenAPIV3.PathItemObject> = {};
-  const paramNames: Record<string, string> = {};
+  const pathEntries = Object.entries(doc.paths);
+  const firstTemplatedPath = pathEntries.find(([path]) => getNameFromPath(path))?.[0];
+  const newPaths: OpenAPIV3.PathsObject = {};
 
-  const pathsToFix = getPathsToFix(doc);
+  pathEntries.forEach(([path, pathItem]) => {
+    const newPath = firstTemplatedPath && getNameFromPath(path) ? firstTemplatedPath : path;
+    const paramName = getNameFromPath(newPath) ?? 'param';
+    newPaths[newPath] = { ...newPaths[newPath], ...pathItem };
 
-  JSONPath({
-    path: '$.paths',
-    json: doc,
-    resultType: 'all',
-    callback: ({ value }: { value: Record<string, OpenAPIV3.PathItemObject> }) => {
-      Object.entries(value).forEach(([methodPath, methodValues]) => {
-        const fromName = getNameFromPath(methodPath);
-        const toName = getNameFromPath(pathsToFix[methodPath] ?? methodPath);
-        const paramName = toName ?? fromName ?? 'param';
-        const newPath = pathsToFix[methodPath] ?? methodPath;
-
-        newPaths[newPath] = { ...newPaths[newPath], ...methodValues };
-
-        // Store the parameter name for the new path
-        if (!paramNames[newPath]) {
-          paramNames[newPath] = paramName;
-        }
-
-        // Update parameter names to match the new path
-        JSONPath({
-          path: "$..parameters[?(@.in=='path')]",
-          json: methodValues,
-          resultType: 'all',
-          callback: ({ value: paramValue }: { value: OpenAPIV3.ParameterObject }) => {
-            paramValue.name = paramName;
-          }
-        });
+    // Update parameter names to match the new path.
+    visitObjects(({ parameters }) => {
+      childObjects(parameters).forEach(parameter => {
+        if ('in' in parameter && parameter.in === 'path') Object.assign(parameter, { name: paramName });
       });
-    }
+    })(pathItem);
   });
 
   return { ...doc, paths: newPaths };

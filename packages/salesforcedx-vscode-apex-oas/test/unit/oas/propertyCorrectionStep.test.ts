@@ -5,7 +5,6 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as Effect from 'effect/Effect';
-import { JSONPath } from 'jsonpath-plus';
 import { type OpenAPIV3 } from 'openapi-types';
 import { propertyCorrectionStep } from '../../../src/oas/documentProcessorPipeline/propertyCorrectionStep';
 import { type ProcessorInputOutput } from '../../../src/oas/documentProcessorPipeline/processorStep';
@@ -32,7 +31,9 @@ describe('propertyCorrectionStep', () => {
             responses: {
               200: {
                 description: 'this one is ok'
-              }
+              },
+              204: { description: '', content: {} },
+              400: { $ref: '#/components/responses/BadRequest' }
             },
             parameters: [
               {
@@ -80,27 +81,35 @@ describe('propertyCorrectionStep', () => {
     expect(result.servers).toBeUndefined();
   });
 
-  it('preserves existing response descriptions', async () => {
+  it('fills descriptions and response content while preserving existing values', async () => {
     const result = await run(openAPIDoc);
-    const responseDescriptions = JSONPath({ path: '$.paths[*][*].responses[*].description', json: result });
-    expect(responseDescriptions).toContain('this one is ok');
-  });
-
-  it('fills empty parameter descriptions with default', async () => {
-    const result = await run(openAPIDoc);
-    const parameterDescriptions = JSONPath({ path: '$.paths[*][*].parameters[*].description', json: result });
-    expect(parameterDescriptions).toContain('Default description for the parameter.');
-  });
-
-  it('fills missing request body descriptions with default', async () => {
-    const result = await run(openAPIDoc);
-    const requestBodyDescriptions = JSONPath({ path: '$.paths[*][*].requestBody.description', json: result });
-    expect(requestBodyDescriptions).toContain('Default description for the requestBody.');
+    const defaultContent = { 'application/json': { schema: { type: 'object' } } };
+    expect(result.paths['/test']).toMatchObject({
+      description: 'Default description for the path.',
+      get: {
+        description: 'Default description for the operation.',
+        responses: {
+          200: { description: 'this one is ok', content: defaultContent },
+          204: { description: 'Default description for the response.', content: {} },
+          400: {
+            $ref: '#/components/responses/BadRequest',
+            description: 'Default description for the response.',
+            content: defaultContent
+          }
+        },
+        parameters: [{ name: 'testParam', in: 'query', description: 'Default description for the parameter.' }],
+        requestBody: { description: 'Default description for the requestBody.' }
+      }
+    });
+    expect(result.paths['/test']?.get?.responses[204]).toEqual({
+      description: 'Default description for the response.',
+      content: {}
+    });
   });
 
   it('removes security sections at root and within methods', async () => {
     const result = await run(openAPIDoc);
-    const securityEntries = JSONPath({ path: '$..security', json: result });
-    expect(securityEntries).toHaveLength(0);
+    expect(result).not.toHaveProperty('security');
+    expect(result.paths['/test']?.get).not.toHaveProperty('security');
   });
 });
