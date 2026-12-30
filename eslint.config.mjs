@@ -676,6 +676,7 @@ export default [
     files: [
       'packages/salesforcedx**/test/unit/**/*',
       'packages/salesforcedx-apex-replay-debugger/test/integration/**/*',
+      'packages/salesforcedx-vscode-services/test/integration/**/*',
       'packages/salesforcedx**/src/**/__tests__/**/*',
       'packages/salesforcedx**/src/**/*.spec.ts',
       'packages/salesforcedx**/src/**/*.test.ts',
@@ -948,6 +949,7 @@ export default [
       'packages/salesforcedx-utils/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-visualforce-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-log/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-oas/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-testing/**/*.{js,cjs,mjs,ts,cts,mts}',
