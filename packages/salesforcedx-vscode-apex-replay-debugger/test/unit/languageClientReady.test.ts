@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
@@ -18,31 +19,28 @@ const status = (ready: boolean, failed: boolean, message = '') => ({
 });
 
 describe('waitForLanguageClientReady', () => {
-  it('fails with the language-client initialization status message', async () => {
-    const exit = await Effect.runPromiseExit(waitForLanguageClientReady(() => status(false, true, 'Java is invalid')));
+  it.effect('fails with the language-client initialization status message', ({ expect }) =>
+    Effect.gen(function* () {
+      const exit = yield* waitForLanguageClientReady(() => status(false, true, 'Java is invalid')).pipe(Effect.exit);
 
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      expect(JSON.stringify(exit.cause)).toContain(
-        new LanguageClientInitializationError({ message: 'Java is invalid' })._tag
-      );
-      expect(JSON.stringify(exit.cause)).toContain('Java is invalid');
-    }
-  });
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(JSON.stringify(exit.cause)).toContain(
+          new LanguageClientInitializationError({ message: 'Java is invalid' })._tag
+        );
+        expect(JSON.stringify(exit.cause)).toContain('Java is invalid');
+      }
+    })
+  );
 
-  it('returns false after language-client readiness polling expires', async () => {
-    const getStatus = vi.fn(() => status(false, false));
-    const result = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fiber = yield* Effect.forkChild(waitForLanguageClientReady(getStatus));
-          yield* TestClock.adjust('4 seconds');
-          return yield* Fiber.join(fiber);
-        })
-      ).pipe(Effect.provide(TestClock.layer()))
-    );
+  it.effect('returns false after language-client readiness polling expires', ({ expect }) =>
+    Effect.gen(function* () {
+      const getStatus = vi.fn(() => status(false, false));
+      const fiber = yield* Effect.forkChild(waitForLanguageClientReady(getStatus));
+      yield* TestClock.adjust('4 seconds');
 
-    expect(result).toBe(false);
-    expect(getStatus).toHaveBeenCalledTimes(31);
-  });
+      expect(yield* Fiber.join(fiber)).toBe(false);
+      expect(getStatus).toHaveBeenCalledTimes(31);
+    })
+  );
 });
