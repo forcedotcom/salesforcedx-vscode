@@ -5,76 +5,59 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { spawnSync } from 'node:child_process';
-import * as path from 'node:path';
+import { ESLint } from 'eslint';
+import { resolve } from 'node:path';
 
-const repoRoot = path.resolve(__dirname, '../../..');
-const playwrightFile = path.join(
-  repoRoot,
-  'packages/playwright-vscode-ext/test/playwright/specs/commandPalette.headless.spec.ts'
-);
+const playwrightFile = 'packages/playwright-vscode-ext/test/playwright/specs/commandPalette.headless.spec.ts';
 const ruleId = 'playwright/no-force-option';
-const eslintSpawnTimeoutMs = 60_000;
-
-const lintPlaywright = (code: string): number => {
-  const eslint = spawnSync(
-    process.execPath,
-    [
-      path.join(repoRoot, 'node_modules/eslint/bin/eslint.js'),
-      '--stdin',
-      '--stdin-filename',
-      playwrightFile,
-      '--format',
-      'json'
-    ],
-    { cwd: repoRoot, encoding: 'utf8', input: code, timeout: eslintSpawnTimeoutMs }
-  );
-  if (eslint.error) throw eslint.error;
-  const [result] = JSON.parse(eslint.stdout) as Array<{ messages: Array<{ ruleId: string | null }> }>;
-  return result.messages.filter(message => message.ruleId === ruleId).length;
-};
+const eslintTimeoutMs = 60_000;
 
 describe('Playwright ESLint configuration', () => {
-  // Cold ESLint subprocess startup can exceed 20s on Windows CI.
+  const eslint = new ESLint({ cwd: resolve(__dirname, '../../..') });
+
+  const lintPlaywright = async (code: string): Promise<number> => {
+    const [result] = await eslint.lintText(code, { filePath: playwrightFile });
+    return result.messages.filter(message => message.ruleId === ruleId).length;
+  };
 
   it(
     'reports an ordinary forced Playwright action',
-    () => {
+    async () => {
       expect(
-        lintPlaywright(`import { test } from '@playwright/test';
+        await lintPlaywright(`import { test } from '@playwright/test';
 test('click', async ({ page }) => {
   await page.getByRole('button').click({ force: true });
 });`)
       ).toBe(1);
     },
-    eslintSpawnTimeoutMs
+    eslintTimeoutMs
   );
 
   it(
     'allows the documented Windows Test Explorer tooltip workaround',
-    () => {
+    async () => {
       expect(
-        lintPlaywright(`import { test } from '@playwright/test';
+        await lintPlaywright(`import { test } from '@playwright/test';
 test('click', async ({ page }) => {
   // eslint-disable-next-line playwright/no-force-option -- Windows Test Explorer tooltip intercepts pointer events
   await page.getByRole('button').click({ force: true });
 });`)
       ).toBe(0);
     },
-    eslintSpawnTimeoutMs
+    eslintTimeoutMs
   );
 
   it(
     'does not report Node filesystem force options',
-    () => {
+    async () => {
       expect(
-        lintPlaywright(`import { test } from '@playwright/test';
+        await lintPlaywright(`import { test } from '@playwright/test';
 import * as fs from 'node:fs/promises';
 test('remove', async () => {
   await fs.rm('tmp', { force: true });
 });`)
       ).toBe(0);
     },
-    eslintSpawnTimeoutMs
+    eslintTimeoutMs
   );
 });

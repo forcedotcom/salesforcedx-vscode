@@ -24,7 +24,6 @@
     "async-lock": "1.4.1",
     "effect": "^4.2.2",
     "faye": "1.4.1",
-    "request-light": "^0.8.0",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {

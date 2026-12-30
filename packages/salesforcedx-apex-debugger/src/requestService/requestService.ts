@@ -5,9 +5,27 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { configure, xhr, type XHROptions, type XHRResponse } from 'request-light';
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import * as Undici from '@effect/platform-node/Undici';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as HttpBody from 'effect/http/HttpBody';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as Match from 'effect/Match';
+import * as Schema from 'effect/Schema';
 import { CLIENT_ID, DEFAULT_CONNECTION_TIMEOUT_MS } from '../constants';
 import { type BaseCommand } from './baseCommand';
+
+class ProxyAgentError extends Schema.TaggedError<ProxyAgentError>()('ProxyAgentError', {
+  message: Schema.String,
+  cause: Schema.Unknown
+}) {}
+
+class HttpResponseError extends Schema.TaggedError<HttpResponseError>()('HttpResponseError', {
+  message: Schema.String,
+  body: Schema.String
+}) {}
 
 // Right now have GET and POST (out of Query, GET, POST, PATCH, DELETE),
 // add any new ones needed as they are encountered. Note: when adding those
@@ -75,45 +93,63 @@ export class RequestService {
   }
 
   // Execute defaults to POST
-  public async execute(
+  public execute(
     command: BaseCommand,
     restHttpMethodEnum: RestHttpMethodEnum = RestHttpMethodEnum.Post
   ): Promise<string> {
-    if (this.proxyUrl) {
-      configure(this._proxyUrl, this._proxyStrictSSL);
-    }
     const urlElements = [this.instanceUrl, command.getCommandUrl()];
     const queryString = command.getQueryString();
     const requestUrl = !queryString ? urlElements.join('/') : urlElements.join('/').concat('?', queryString);
     const requestBody = command.getRequest();
-    const options: XHROptions = {
-      type: restHttpMethodEnum,
-      url: requestUrl,
-      timeout: this.connectionTimeoutMs,
+    const contentType = 'application/json;charset=utf-8';
+    const request = HttpClientRequest.make(restHttpMethodEnum)(requestUrl, {
       headers: {
-        'Content-Type': 'application/json;charset=utf-8',
+        'Content-Type': contentType,
         Accept: 'application/json',
         Authorization: `OAuth ${this.accessToken}`,
-        'Content-Length': requestBody ? String(Buffer.byteLength(requestBody, 'utf-8')) : '0',
         'Sforce-Call-Options': `client=${CLIENT_ID}`
       },
-      data: requestBody
-    };
+      body: requestBody ? HttpBody.text(requestBody, contentType) : undefined
+    });
 
-    if (this.proxyAuthorization && options.headers) {
-      options.headers['Proxy-Authorization'] = this.proxyAuthorization;
-    }
-
-    try {
-      const response = await this.sendRequest(options);
-      return response.responseText;
-    } catch (error) {
-      const xhrResponse: XHRResponse = error;
-      throw xhrResponse.responseText;
-    }
-  }
-
-  public async sendRequest(options: XHROptions): Promise<XHRResponse> {
-    return xhr(options);
+    const proxyUrl = this.proxyUrl;
+    const proxyAuthorization = this.proxyAuthorization || undefined;
+    const tls = { rejectUnauthorized: this.proxyStrictSSL };
+    return Effect.gen(function* () {
+      const dispatcher = yield* proxyUrl
+        ? Effect.acquireRelease(
+            Effect.try({
+              try: () =>
+                new Undici.ProxyAgent({ uri: proxyUrl, token: proxyAuthorization, proxyTls: tls, requestTls: tls }),
+              catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
+            }),
+            agent => Effect.promise(() => agent.destroy())
+          )
+        : NodeHttpClient.makeDispatcher;
+      const client = yield* NodeHttpClient.makeUndici.pipe(
+        Effect.provideService(
+          NodeHttpClient.Dispatcher,
+          dispatcher.compose(Undici.interceptors.decompress({ skipErrorResponses: false }))
+        )
+      );
+      const response = yield* client.pipe(HttpClient.followRedirects(5), HttpClient.withScope).execute(request);
+      const body = yield* response.text;
+      return response.status >= 200 && response.status < 300
+        ? body
+        : yield* new HttpResponseError({ message: `HTTP request failed with status ${response.status}`, body });
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout(Duration.millis(this.connectionTimeoutMs)),
+      Effect.mapError(error =>
+        Match.value(error).pipe(
+          Match.tags({
+            ProxyAgentError: ({ cause }) => String(cause),
+            HttpResponseError: ({ body }) => body
+          }),
+          Match.orElse(({ cause, message }) => (cause instanceof Error ? `${message}: ${cause.message}` : message))
+        )
+      ),
+      Effect.runPromise
+    );
   }
 }
