@@ -192,11 +192,9 @@ export const getAllLocations = Effect.fn('getAllLocations')(function* (
   const normalizedDir = normalizePath(dir);
 
   // Match files like name.html or name.css
-  const locations = yield* Effect.tryPromise(() =>
-    fileSystemAccessor.findFilesWithGlobAsync(`${escapeGlob(name)}.{html,css}`, normalizedDir)
-  ).pipe(
-    Effect.flatMap(
-      Effect.forEach(file =>
+  const locations = yield* fileSystemAccessor.findFilesWithGlob(`${escapeGlob(name)}.{html,css}`, normalizedDir).pipe(
+    Effect.flatMap(files =>
+      Effect.forEach(files, file =>
         Effect.try(() => {
           const uri = fileSystemAccessor.getFileUriForPath(normalizePath(file));
           const position = Position.create(0, 0);

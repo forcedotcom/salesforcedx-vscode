@@ -755,12 +755,13 @@ export class LwcServer {
     return Effect.gen({ self: this }, function* () {
       this.context.initialize(this.workspaceType);
       const basePath = this.workspaceRoots[0];
-      const [html, js, ts] = yield* Effect.tryPromise(() =>
-        Promise.all([
-          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.html', basePath),
-          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.js', basePath),
-          this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.ts', basePath)
-        ])
+      const [html, js, ts] = yield* Effect.all(
+        [
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.html', basePath),
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.js', basePath),
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.ts', basePath)
+        ],
+        { concurrency: 'unbounded' }
       );
       const hasLwcFiles = html.length > 0 || js.length > 0 || ts.length > 0;
       Logger.info(

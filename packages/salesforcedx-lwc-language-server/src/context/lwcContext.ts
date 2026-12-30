@@ -61,8 +61,10 @@ type WorkspaceContextFileSystem = Pick<
   | 'getFileStat'
   | 'getDirectoryListing'
   | 'findFilesWithGlobAsync'
+  | 'findFilesWithGlob'
   | 'fileExists'
   | 'updateFileContent'
+  | 'updateFileContentEffect'
 >;
 
 type SfdxPackageDirectoryConfig = {
@@ -200,7 +202,7 @@ const getModulesDirs = async (
 
         // Discover lwc directories under the package root dynamically via glob rather than
         // hardcoding a specific layout (e.g. main/default/lwc).
-        return Effect.tryPromise(() => fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot));
+        return fileSystemAccessor.findFilesWithGlob('**/lwc/**', pkgRoot);
       }).pipe(
         // NormalizedPath uses forward slashes; extract the deepest .../lwc segment.
         Effect.map(results =>
@@ -357,7 +359,7 @@ export class LWCWorkspaceContext {
             config.packageDirectories.map(pkg => normalizePath(path.join(root, pkg.path)))
           ),
           pkgRoot =>
-            Effect.tryPromise(() => this.fileSystemAccessor.findFilesWithGlobAsync('**/{lwc,aura}/**', pkgRoot)).pipe(
+            this.fileSystemAccessor.findFilesWithGlob('**/{lwc,aura}/**', pkgRoot).pipe(
               Effect.map(files => {
                 // The glob is relative to pkgRoot; namespace names above it aren't matches.
                 const rootsFor = (namespace: 'lwc' | 'aura') =>
@@ -473,13 +475,14 @@ export class LWCWorkspaceContext {
     // Write tsconfig.sfdx.json first
     const baseTsConfigPath = yield* Effect.try(() => path.join(this.workspaceRoots[0], '.sfdx', 'tsconfig.sfdx.json'));
 
-    yield* Effect.tryPromise(() =>
-      this.fileSystemAccessor.updateFileContent(baseTsConfigPath, JSON.stringify(baseTsConfigJson, null, 4))
-    ).pipe(
-      Effect.tapError(error =>
-        Effect.sync(() => Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error.cause))
-      )
-    );
+    yield* this.fileSystemAccessor
+      .updateFileContentEffect(baseTsConfigPath, JSON.stringify(baseTsConfigJson, null, 4))
+      .pipe(
+        Effect.tapError(error =>
+          Effect.sync(() => Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error))
+        ),
+        Effect.mapError(error => new UnknownError(error))
+      );
 
     // Write to the tsconfig.json in each module subdirectory
     const tsConfigTemplate = JSON.stringify(tsConfigTemplateJson, null, 4);
@@ -493,19 +496,21 @@ export class LWCWorkspaceContext {
     yield* Effect.forEach(
       modulesDirs,
       modulesDir =>
-        Effect.tryPromise(async () => {
+        Effect.gen({ self: this }, function* () {
           const tsConfigPath = path.join(modulesDir, 'tsconfig.json');
 
           // Check if tsconfig.json already exists to avoid overwriting user customizations
-          if (!(await this.fileSystemAccessor.fileExists(tsConfigPath))) {
-            await this.fileSystemAccessor.updateFileContent(
-              tsConfigPath,
+          if (!(yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(tsConfigPath)))) {
+            const content = yield* Effect.try(() =>
               ejs.render(tsConfigTemplate, {
                 project_root: relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])
               })
             );
+            yield* this.fileSystemAccessor
+              .updateFileContentEffect(tsConfigPath, content)
+              .pipe(Effect.mapError(error => new UnknownError(error)));
           }
-          await updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
+          yield* Effect.tryPromise(() => updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor));
         }),
       { discard: true }
     );
@@ -627,9 +632,7 @@ export class LWCWorkspaceContext {
               return;
             }
 
-            return yield* Effect.tryPromise(() =>
-              fs.updateFileContent(jsconfigPath, JSON.stringify(mergedConfig, null, JSON_INDENT))
-            );
+            return yield* fs.updateFileContentEffect(jsconfigPath, JSON.stringify(mergedConfig, null, JSON_INDENT));
           }
           // Create new jsconfig from template
           if (!workspaceRoot) {
@@ -652,7 +655,7 @@ export class LWCWorkspaceContext {
             ...jsconfigSfdx,
             include: [...jsconfigSfdx.include, `${relativeRoot}/.sfdx/typings/lwc/**/*.d.ts`]
           };
-          yield* Effect.tryPromise(() => fs.updateFileContent(jsconfigPath, JSON.stringify(config, null, JSON_INDENT)));
+          yield* fs.updateFileContentEffect(jsconfigPath, JSON.stringify(config, null, JSON_INDENT));
         }).pipe(
           Effect.tapError(error =>
             Console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`).pipe(

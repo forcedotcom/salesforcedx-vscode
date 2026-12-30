@@ -1140,7 +1140,9 @@ describe('lwcServerNode', () => {
       await testServer.onInitialize(initializeParams);
       await setupServerForTest([], testServer);
 
-      const discovery = vi.spyOn(testServer.fileSystemAccessor, 'findFilesWithGlobAsync').mockResolvedValue([]);
+      const discovery = vi
+        .spyOn(testServer.fileSystemAccessor, 'findFilesWithGlob')
+        .mockReturnValue(Effect.succeed([]));
       testServer.context.updateNamespaceRootTypeCache();
       expect(await testServer.context.isFileInsideModulesRoots(jsFilename)).toBe(false);
       discovery.mockRestore();
