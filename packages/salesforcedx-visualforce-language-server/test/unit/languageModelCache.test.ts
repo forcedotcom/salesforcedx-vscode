@@ -1,3 +1,4 @@
+import { it } from '@effect/vitest';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as TestClock from 'effect/testing/TestClock';
@@ -8,7 +9,7 @@ import { getLanguageModelCache } from '../../src/languageModelCache';
 const uri = 'file:///page';
 const parse = (document: TextDocument) => Effect.sync(() => ({ text: document.getText() }));
 
-it('parses the queued revision after an in-place edit and caches the new revision separately', () =>
+it.effect('parses the queued revision after an in-place edit and caches the new revision separately', ({ expect }) =>
   Effect.gen(function* () {
     const cache = yield* getLanguageModelCache(parse);
     const document = TextDocument.create(uri, 'html', 1, 'original');
@@ -19,9 +20,10 @@ it('parses the queued revision after an in-place edit and caches the new revisio
     const edited = yield* cache.get(snapshotDocument(document));
     expect(edited).toEqual({ text: 'edited' });
     expect(yield* cache.get(snapshotDocument(document))).toBe(edited);
-  }).pipe(Effect.scoped, Effect.runPromise));
+  })
+);
 
-it('keeps queued lookups from repopulating a closed document or affecting a reopened one', () =>
+it.effect('keeps queued lookups from repopulating a closed document or affecting a reopened one', ({ expect }) =>
   Effect.gen(function* () {
     const cache = yield* getLanguageModelCache(parse);
     const document = TextDocument.create(uri, 'html', 1, 'first');
@@ -39,9 +41,10 @@ it('keeps queued lookups from repopulating a closed document or affecting a reop
     const reopened = snapshotDocument(TextDocument.create(uri, 'html', 2, 'reopened'));
     expect(yield* cache.get(reopened)).toEqual({ text: 'reopened' });
     expect(yield* cache.get(other)).toBe(otherModel);
-  }).pipe(Effect.scoped, Effect.runPromise));
+  })
+);
 
-it('keeps ten entries and evicts the least recently used one on overflow', () =>
+it.effect('keeps ten entries and evicts the least recently used one on overflow', ({ expect }) =>
   Effect.gen(function* () {
     const cache = yield* getLanguageModelCache(parse);
     const documents = Array.from({ length: 11 }, (_, index) => TextDocument.create(`${uri}${index}`, 'html', 1, ''));
@@ -53,9 +56,10 @@ it('keeps ten entries and evicts the least recently used one on overflow', () =>
     yield* cache.get(snapshotDocument(documents[10]));
     expect(yield* cache.get(snapshotDocument(documents[0]))).toBe(models[0]);
     expect(yield* cache.get(snapshotDocument(documents[1]))).not.toBe(models[1]);
-  }).pipe(Effect.scoped, Effect.runPromise));
+  })
+);
 
-it('expires 60 seconds after parsing even if accessed shortly before expiry', () =>
+it.effect('expires 60 seconds after parsing even if accessed shortly before expiry', ({ expect }) =>
   Effect.gen(function* () {
     const cache = yield* getLanguageModelCache(parse);
     const document = snapshotDocument(TextDocument.create(uri, 'html', 1, 'original'));
@@ -64,4 +68,5 @@ it('expires 60 seconds after parsing even if accessed shortly before expiry', ()
     expect(yield* cache.get(document)).toBe(original);
     yield* TestClock.adjust(Duration.seconds(1));
     expect(yield* cache.get(document)).not.toBe(original);
-  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+  })
+);
