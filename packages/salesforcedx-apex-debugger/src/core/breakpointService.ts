@@ -9,7 +9,7 @@ import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint
 import { type ApexBreakpointLocation, type LineBreakpointsInTyperef } from '../breakpoints/lineBreakpoint';
 import { CommandOutput } from '../cli/commandOutput';
 import { SfCommandBuilder } from '../cli/sfCommandBuilder';
-import { type RequestService } from '../requestService/requestService';
+import { getRequestEnvVars, type RequestConfig } from '../requestService/requestService';
 import { CliCommandExecutor } from './cliCommandExecutor';
 
 export const DEBUGGER_BREAKPOINT_ID_PREFIX = '07b';
@@ -19,11 +19,8 @@ export class BreakpointService {
   private typerefMapping: Map<string, string> = new Map();
   private lineBreakpointCache: Map<string, ApexBreakpointLocation[]> = new Map();
   private exceptionBreakpointCache: Map<string, string> = new Map();
-  private readonly requestService: RequestService;
 
-  constructor(requestService: RequestService) {
-    this.requestService = requestService;
-  }
+  constructor(private readonly requestConfig: Readonly<RequestConfig>) {}
 
   public setValidLines(
     lineNumberMapping: Map<string, LineBreakpointsInTyperef[]>,
@@ -110,7 +107,7 @@ export class BreakpointService {
         .withArg('--use-tooling-api')
         .withJson()
         .build(),
-      { cwd: projectPath, env: this.requestService.getEnvVars() }
+      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
     ).execute();
 
     const cmdOutput = new CommandOutput();
@@ -137,7 +134,7 @@ export class BreakpointService {
         .withArg('--use-tooling-api')
         .withJson()
         .build(),
-      { cwd: projectPath, env: this.requestService.getEnvVars() }
+      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
     ).execute();
     const cmdOutput = new CommandOutput();
     const result = await cmdOutput.getCmdResult(execution);
@@ -203,7 +200,7 @@ export class BreakpointService {
         .withArg('--use-tooling-api')
         .withJson()
         .build(),
-      { cwd: projectPath, env: this.requestService.getEnvVars() }
+      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
     ).execute();
 
     const cmdOutput = new CommandOutput();

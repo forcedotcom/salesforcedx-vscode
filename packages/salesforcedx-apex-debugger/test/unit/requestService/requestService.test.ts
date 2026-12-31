@@ -16,7 +16,12 @@ import {
   ENV_SF_ORG_INSTANCE_URL
 } from '../../../src/constants';
 import { BaseCommand } from '../../../src/requestService/baseCommand';
-import { RequestService, RestHttpMethodEnum } from '../../../src/requestService/requestService';
+import {
+  createRequestConfig,
+  executeRequest,
+  getRequestEnvVars,
+  type RequestConfig
+} from '../../../src/requestService/requestService';
 
 const testCommandUrl = 'this.is.a.test/location';
 const testRequestBody = '{"name":"Café"}';
@@ -36,40 +41,37 @@ class TestCommand extends BaseCommand {
   }
 }
 
-describe('RequestService unit tests.', () => {
+describe('Debugger requests', () => {
   const testProxyUrl = 'https://imma.proxy.url.com';
   const testInstanceUrl = 'https://where.is/the/instance';
   const testAccessToken = 'totallyfake-access-token-not-real-1234';
 
-  it('should be able to create an instance.', () => {
-    const requestService = new RequestService();
-    requestService.connectionTimeoutMs = 1000;
-    expect(requestService.connectionTimeoutMs).toBe(1000);
-    requestService.proxyStrictSSL = true;
-    expect(requestService.proxyStrictSSL).toBe(true);
-    expect(requestService).toBeDefined();
+  it('keeps config updates separate across sessions', () => {
+    const requestConfig = createRequestConfig();
+    const otherRequestConfig = createRequestConfig();
+    requestConfig.connectionTimeoutMs = 1000;
+    requestConfig.proxyStrictSSL = true;
+
+    expect(otherRequestConfig.connectionTimeoutMs).toBe(DEFAULT_CONNECTION_TIMEOUT_MS);
+    expect(otherRequestConfig.proxyStrictSSL).toBe(false);
   });
 
   it('Should have default timeout.', () => {
-    const requestService = new RequestService();
-    expect(requestService.connectionTimeoutMs).toEqual(DEFAULT_CONNECTION_TIMEOUT_MS);
+    expect(createRequestConfig().connectionTimeoutMs).toEqual(DEFAULT_CONNECTION_TIMEOUT_MS);
   });
 
-  describe('getEnvVars()', () => {
+  describe('getRequestEnvVars()', () => {
     it('should not include request specific properties if not set.', () => {
-      const requestService = new RequestService();
-      // No properties set
-      const envVars = requestService.getEnvVars();
+      const envVars = getRequestEnvVars(createRequestConfig());
       expect(envVars).toEqual(process.env);
     });
 
     it('Should include request specific properties if defined.', () => {
-      const requestService = new RequestService();
-      requestService.proxyUrl = testProxyUrl;
-      requestService.instanceUrl = testInstanceUrl;
-      requestService.accessToken = testAccessToken;
-
-      const envVars = requestService.getEnvVars();
+      const envVars = getRequestEnvVars({
+        proxyUrl: testProxyUrl,
+        instanceUrl: testInstanceUrl,
+        accessToken: testAccessToken
+      });
 
       expect(envVars[ENV_HTTP_PROXY]).toEqual(testProxyUrl);
       expect(envVars[ENV_HTTPS_PROXY]).toEqual(testProxyUrl);
@@ -78,12 +80,13 @@ describe('RequestService unit tests.', () => {
     });
   });
 
-  describe('execute()', () => {
+  describe('executeRequest()', () => {
     const postCommand = new TestCommand(undefined, testRequestBody);
     const getCommand = new TestCommand('name=Caf%C3%A9');
     const server = createServer();
     let serverUrl: string;
-    let requestService: RequestService;
+    let requestConfig: RequestConfig;
+    let execute: ReturnType<typeof executeRequest>;
 
     beforeEach(async () => {
       server.listen(0, '127.0.0.1');
@@ -91,9 +94,10 @@ describe('RequestService unit tests.', () => {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Expected a TCP server address');
       serverUrl = `http://127.0.0.1:${address.port}`;
-      requestService = new RequestService();
-      requestService.instanceUrl = serverUrl;
-      requestService.accessToken = testAccessToken;
+      requestConfig = createRequestConfig();
+      execute = executeRequest(requestConfig);
+      requestConfig.instanceUrl = serverUrl;
+      requestConfig.accessToken = testAccessToken;
     });
 
     afterEach(async () => {
@@ -104,10 +108,10 @@ describe('RequestService unit tests.', () => {
     });
 
     it.each([false, true])('sends GET and POST with the configured transport (proxy: %s)', async useProxy => {
-      requestService.proxyAuthorization = 'Basic dGVzdDp0ZXN0';
+      requestConfig.proxyAuthorization = 'Basic dGVzdDp0ZXN0';
       if (useProxy) {
-        requestService.proxyUrl = serverUrl;
-        requestService.instanceUrl = 'http://salesforce.invalid';
+        requestConfig.proxyUrl = serverUrl;
+        requestConfig.instanceUrl = 'http://salesforce.invalid';
       }
       server.on('request', (request, response) => {
         let body = '';
@@ -116,16 +120,16 @@ describe('RequestService unit tests.', () => {
           response.end(JSON.stringify({ method: request.method, url: request.url, headers: request.headers, body }));
         });
       });
-      const requestPath = `${useProxy ? requestService.instanceUrl : ''}/${testCommandUrl}`;
+      const requestPath = `${useProxy ? requestConfig.instanceUrl : ''}/${testCommandUrl}`;
       const headers = {
         'content-type': 'application/json;charset=utf-8',
         accept: 'application/json',
         authorization: `OAuth ${testAccessToken}`,
         'sforce-call-options': `client=${CLIENT_ID}`,
-        ...(useProxy ? { 'proxy-authorization': requestService.proxyAuthorization } : {})
+        ...(useProxy ? { 'proxy-authorization': requestConfig.proxyAuthorization } : {})
       };
 
-      const post: unknown = JSON.parse(await requestService.execute(postCommand));
+      const post: unknown = JSON.parse(await execute(postCommand));
       expect(post).toMatchObject({
         method: 'POST',
         url: requestPath,
@@ -133,7 +137,7 @@ describe('RequestService unit tests.', () => {
         headers: { ...headers, 'content-length': String(Buffer.byteLength(testRequestBody)) }
       });
 
-      const get: unknown = JSON.parse(await requestService.execute(getCommand, RestHttpMethodEnum.Get));
+      const get: unknown = JSON.parse(await execute(getCommand, 'GET'));
       expect(get).toMatchObject({ method: 'GET', url: `${requestPath}?name=Caf%C3%A9`, body: '', headers });
       if (!useProxy) {
         expect(post).not.toHaveProperty('headers.proxy-authorization');
@@ -147,7 +151,7 @@ describe('RequestService unit tests.', () => {
         response.writeHead(status, { 'content-encoding': 'gzip' });
         response.end(gzipSync(body));
       });
-      const result = requestService.execute(postCommand);
+      const result = execute(postCommand);
       if (status === 200) {
         await expect(result).resolves.toBe(body);
       } else {
@@ -156,20 +160,21 @@ describe('RequestService unit tests.', () => {
     });
 
     it('returns an empty body for an empty successful POST response', async () => {
+      requestConfig.connectionTimeoutMs = 0;
       server.on('request', (_request, response) => {
         response.writeHead(204).end();
       });
-      await expect(requestService.execute(new TestCommand())).resolves.toBe('');
+      await expect(execute(new TestCommand())).resolves.toBe('');
     });
 
     it('times out while reading the response body', async () => {
-      requestService.connectionTimeoutMs = 200;
+      requestConfig.connectionTimeoutMs = 200;
       const sendHeaders = vi.fn<RequestListener>((_request, response) => {
         response.writeHead(200);
         response.flushHeaders();
       });
       server.once('request', sendHeaders);
-      await expect(requestService.execute(postCommand)).rejects.toMatch(/timed out/i);
+      await expect(execute(postCommand)).rejects.toMatch(/timed out/i);
       expect(sendHeaders).toHaveBeenCalledOnce();
     });
   });
