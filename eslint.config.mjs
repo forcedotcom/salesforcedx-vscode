@@ -1176,6 +1176,7 @@ export default [
     },
     rules: {
       ...jsonPlugin.configs.recommended.rules,
+      'local/package-json-catalog-deps': ['error', dependencyCatalogs],
       'local/package-json-salesforce-dep-versions': ['error', dependencyCatalogs],
       'local/package-json-wireit-no-redundant-lockfile': 'error'
     }

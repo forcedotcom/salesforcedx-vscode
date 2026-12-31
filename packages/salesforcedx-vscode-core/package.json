@@ -29,7 +29,7 @@
     "Other"
   ],
   "dependencies": {
-    "@salesforce/core": "^9.4.1",
+    "@salesforce/core": "catalog:",
     "@salesforce/effect-ext-utils": "workspace:*",
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/vscode-i18n": "workspace:*",

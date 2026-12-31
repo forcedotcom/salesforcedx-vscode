@@ -502,6 +502,12 @@ For pnpm catalog references, pass a map from catalog name (`default` for `catalo
 
 `@salesforce/apex`, `@salesforce/label`, and `@salesforce/schema` retain their pin exceptions. This repository's `pnpm lint` checks the root manifest as well as workspace manifests.
 
+### package-json-catalog-deps
+
+Requires dependencies managed by a pnpm catalog to reference it as `catalog:` (default catalog) or `catalog:<name>` (named catalog) in `dependencies` and `devDependencies`, instead of a literal range — even a literal equal to the catalog range. A `catalog:` reference whose dependency is missing from the referenced catalog is also an error.
+
+Pass a map from catalog name (`default` for `catalog:`) to the cataloged dependency names and ranges as the rule's first option. To change a cataloged version, edit only `pnpm-workspace.yaml` and run `pnpm install` to regenerate `pnpm-lock.yaml`. For a package that needs a different version, add a named catalog entry in `pnpm-workspace.yaml` and reference `catalog:<name>`; never copy a cataloged dependency's range as a literal.
+
 ### vscodeignore-required-patterns
 
 Validates `.vscodeignore` required patterns for web extensions (`package.json` contains a `browser` field):

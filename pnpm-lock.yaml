@@ -523,7 +523,7 @@ importers:
         specifier: 1.32.0
         version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/playwright-vscode-ext':
         specifier: workspace:*
@@ -621,7 +621,7 @@ importers:
   packages/playwright-vscode-ext:
     dependencies:
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/salesforcedx-utils':
         specifier: '*'

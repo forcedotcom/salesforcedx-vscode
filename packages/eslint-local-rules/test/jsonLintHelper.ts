@@ -16,7 +16,12 @@ const jsonModule = require('@eslint/json') as typeof import('@eslint/json');
 const json = jsonModule.default;
 
 /** Creates a lintJson helper for testing a specific package.json ESLint rule */
-export const createJsonLinter = (ruleName: string, ruleModule: Rule.RuleModule, cwd?: string) => {
+export const createJsonLinter = (
+  ruleName: string,
+  ruleModule: Rule.RuleModule,
+  cwd?: string,
+  ruleOptions?: unknown[]
+) => {
   const linter = new Linter({ configType: 'flat', cwd });
 
   return (code: string, filename = 'packages/test/package.json'): LinterType.LintMessage[] => {
@@ -29,7 +34,7 @@ export const createJsonLinter = (ruleName: string, ruleModule: Rule.RuleModule, 
         },
         language: 'json/json',
         rules: {
-          [`local/${ruleName}`]: 'error'
+          [`local/${ruleName}`]: ruleOptions === undefined ? 'error' : ['error', ...ruleOptions]
         }
       }
       // Type assertion needed: @eslint/json's .d.ts emits `meta.type: string` instead of

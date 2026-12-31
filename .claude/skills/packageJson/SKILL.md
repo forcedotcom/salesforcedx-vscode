@@ -32,9 +32,13 @@ See [wireit skill](../wireit/SKILL.md)
 
 - another package in this repo → version `*`
 - no dependency on salesforcedx-vscode-services (extensionDependency / devDependency ok)
+- dep in pnpm catalog (`pnpm-workspace.yaml`) → `catalog:`; never a literal range, even an equal one (`package-json-catalog-deps` enforces)
+- needs a version different from the catalog → named catalog (`catalogs.<name>` in `pnpm-workspace.yaml`), reference `catalog:<name>`; still not a literal
+- change a cataloged version only in `pnpm-workspace.yaml`, then run `pnpm install` (regenerates `pnpm-lock.yaml` `catalogs:` section); never hand-edit the lockfile
 
 ## devDependencies
 
+- cataloged dep → `catalog:` (see dependencies)
 - don't duplicate devDependencies already at repo top level
 
 ## packaging
@@ -54,6 +58,7 @@ See [wireit skill](../wireit/SKILL.md)
 
 Rules from `@salesforce/eslint-plugin-vscode-extensions` (`packages/eslint-local-rules`; published to npm) enforce good package.json:
 
+- **`package-json-catalog-deps`**: Catalog-managed deps must use `catalog:`/`catalog:<name>`; `catalog:` refs must exist in `pnpm-workspace.yaml`
 - **`package-json-i18n-descriptions`**: Requires `%key%` placeholders (not hardcoded strings) in commands, config, debuggers, views, walkthroughs. Validates keys exist in `package.nls.json`
 - **`package-json-extension-icon`**: Published VS Code extensions (salesforcedx-vscode*) must have top-level `icon`; icon path must exist when specified
 - **`package-json-icon-paths`**: Validates `commands[*].icon` and `viewsContainers.activitybar[*].icon` have both `light`/`dark` and files exist
