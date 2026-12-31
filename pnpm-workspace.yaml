@@ -23,7 +23,6 @@ overrides:
   '@jsforce/jsforce-node': 3.13.1
   '@vscode/test-web>playwright': ^1.64.1
   '@vscode/test-web>@playwright/browser-chromium': ^1.64.1
-  jest: 30.5.2
   vscode-languageserver-textdocument: 1.0.12
   wireit>brace-expansion: 5.0.9
   ws: ^8.23.4
