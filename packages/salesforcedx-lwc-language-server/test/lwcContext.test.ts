@@ -207,17 +207,22 @@ describe('LWCWorkspaceContext', () => {
       }
     });
 
-    //verify newly create tsconfig.json
-    const tsconfigBuffer = await sfdxFileSystemAccessor.getFileContent(tsconfigPathForceApp);
-    if (!tsconfigBuffer) {
-      throw new Error('Tsconfig file not found');
+    // Verify the generated configs use paths relative to each module directory.
+    for (const [tsconfigPath, relativeWorkspaceRoot] of [
+      [tsconfigPathForceApp, '../../../..'],
+      [tsconfigPathUtils, '../../..'],
+      [tsconfigPathRegisteredEmpty, '../../..']
+    ]) {
+      const tsconfigContent = await sfdxFileSystemAccessor.getFileContent(tsconfigPath);
+      if (!tsconfigContent) {
+        throw new Error(`Tsconfig file not found: ${tsconfigPath}`);
+      }
+      expect(JSON.parse(tsconfigContent)).toEqual({
+        extends: `${relativeWorkspaceRoot}/.sfdx/tsconfig.sfdx.json`,
+        include: ['**/*.ts', `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`],
+        exclude: ['**/__tests__/**']
+      });
     }
-    const tsconfigForceAppContent = JSON.parse(Buffer.from(tsconfigBuffer).toString('utf8')) as Record<string, unknown>;
-    expect(tsconfigForceAppContent).toEqual({
-      extends: '../../../../.sfdx/tsconfig.sfdx.json',
-      include: ['**/*.ts', '../../../../.sfdx/typings/lwc/**/*.d.ts'],
-      exclude: ['**/__tests__/**']
-    });
 
     // clean up artifacts
     await sfdxFileSystemAccessor.deleteFile(baseTsconfigPathForceApp);

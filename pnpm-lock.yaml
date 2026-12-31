@@ -829,9 +829,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      ejs:
-        specifier: ^3.1.10
-        version: 3.1.10
       vscode-languageserver:
         specifier: ^9.0.1
         version: 9.0.1
@@ -848,9 +845,6 @@ importers:
       '@lwc/engine-dom':
         specifier: 'catalog:'
         version: 9.6.1
-      '@types/ejs':
-        specifier: ^3.1.5
-        version: 3.1.5
       '@types/vscode':
         specifier: 1.90.0
         version: 1.90.0
@@ -908,9 +902,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      ejs:
-        specifier: ^3.1.10
-        version: 3.1.10
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2
@@ -927,9 +918,6 @@ importers:
       '@types/babel-types':
         specifier: ^7.0.8
         version: 7.0.16
-      '@types/ejs':
-        specifier: ^3.1.5
-        version: 3.1.5
       colormin:
         specifier: 1.1.2
         version: 1.1.2
@@ -1034,7 +1022,7 @@ importers:
         version: link:../salesforcedx-apex-debugger
       '@salesforce/sf-core':
         specifier: ^0.6.2
-        version: 0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
+        version: 0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -5239,9 +5227,6 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
-
-  '@types/ejs@3.1.5':
-    resolution: {integrity: sha512-nv+GSx77ZtXiJzwKdsASqi+YQ5Z7vwHsTP0JY2SiQgjGckkBRKZnk8nIM+7oUZ1VCtuTz0+By4qVR7fqzp/Dfg==}
 
   '@types/es-aggregate-error@1.0.6':
     resolution: {integrity: sha512-qJ7LIFp06h1QE1aVxbVd+zJP2wdaugYXYfd6JxsyRMrYHaxb6itXPogW2tz+ylUJ1n1b+JF1PHyYCfYHm0dvUg==}
@@ -13123,6 +13108,16 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@effect/platform-node@4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.1(effect@4.2.2)
+      effect: 4.2.2
+      redis: 6.4.0(@opentelemetry/api@1.10.0)
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   '@effect/platform-node@4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
       '@effect/platform-node-shared': 4.2.1(effect@4.2.2)
@@ -15403,6 +15398,16 @@ snapshots:
 
   '@salesforce/schema@0.0.21': {}
 
+  '@salesforce/sf-core@0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.10.0))':
+    dependencies:
+      '@effect/platform-node': 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@salesforce/effect-schemas': 1.2.0(effect@4.2.2)
+      effect: 4.2.2
+    transitivePeerDependencies:
+      - bufferutil
+      - redis
+      - utf-8-validate
+
   '@salesforce/sf-core@0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
       '@effect/platform-node': 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
@@ -16025,8 +16030,6 @@ snapshots:
   '@types/css-tree@2.3.11': {}
 
   '@types/deep-eql@4.0.2': {}
-
-  '@types/ejs@3.1.5': {}
 
   '@types/es-aggregate-error@1.0.6':
     dependencies:

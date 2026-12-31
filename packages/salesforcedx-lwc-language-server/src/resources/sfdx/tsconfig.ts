@@ -20,13 +20,9 @@ export const baseTsConfigJson = {
   }
 } as const;
 
-/**
- * TypeScript configuration template for SFDX LWC modules.
- * This template is processed with EJS and written to `tsconfig.json` in each module directory.
- * The template uses `<%= project_root %>` as a placeholder that gets replaced with the relative path to the workspace root.
- */
-export const tsConfigTemplateJson = {
-  extends: '<%= project_root %>/.sfdx/tsconfig.sfdx.json',
-  include: ['**/*.ts', '<%= project_root %>/.sfdx/typings/lwc/**/*.d.ts'],
+/** TypeScript configuration written to `tsconfig.json` in each SFDX LWC module directory. */
+export const getModuleTsConfig = (relativeWorkspaceRoot: string) => ({
+  extends: `${relativeWorkspaceRoot}/.sfdx/tsconfig.sfdx.json`,
+  include: ['**/*.ts', `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`],
   exclude: ['**/__tests__/**']
-} as const;
+});
