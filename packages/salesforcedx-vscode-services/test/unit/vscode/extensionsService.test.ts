@@ -4,10 +4,14 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { it } from '@effect/vitest';
+import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { ExtensionsService, ExtensionsServiceLayer } from '../../../src/vscode/extensionsService.js';
@@ -26,126 +30,129 @@ beforeEach(() => {
   });
 });
 
-it('takes the native initial snapshot and publishes updates before the native callback returns', async () => {
-  const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
-  try {
-    const service = await runtime.runPromise(ExtensionsService);
-    expect([...(await runtime.runPromise(service.get))]).toEqual(['salesforce.first']);
-    expect(await runtime.runPromise(service.isInstalled('salesforce.first'))).toBe(true);
-    const ready = Promise.withResolvers<void>();
-    const collecting = runtime.runPromise(
-      service.changes.pipe(
-        Stream.tap(() => Effect.sync(() => ready.resolve())),
+it.effect('takes the native initial snapshot and publishes updates before the native callback returns', ({ expect }) =>
+  Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      const service = yield* ExtensionsService;
+      expect([...(yield* service.get)]).toEqual(['salesforce.first']);
+      expect(yield* service.isInstalled('salesforce.first')).toBe(true);
+      const ready = yield* Deferred.make<void>();
+      const collecting = yield* service.changes.pipe(
+        Stream.tap(() => Deferred.succeed(ready, undefined)),
         Stream.take(2),
-        Stream.runCollect
-      )
-    );
-    await ready.promise;
-    installed = ['salesforce.second'];
-    changed();
-    expect([...(await runtime.runPromise(service.get))]).toEqual(['salesforce.second']);
-    expect((await collecting).map(ids => [...ids])).toEqual([['salesforce.first'], ['salesforce.second']]);
-    expect(await runtime.runPromise(service.isInstalled('salesforce.first'))).toBe(false);
-  } finally {
-    await runtime.dispose();
-  }
-  expect(disposeListener).toHaveBeenCalledTimes(1);
-});
+        Stream.runCollect,
+        Effect.forkScoped
+      );
+      yield* Deferred.await(ready);
+      installed = ['salesforce.second'];
+      changed();
+      expect([...(yield* service.get)]).toEqual(['salesforce.second']);
+      expect((yield* Fiber.join(collecting)).map(ids => [...ids])).toEqual([
+        ['salesforce.first'],
+        ['salesforce.second']
+      ]);
+      expect(yield* service.isInstalled('salesforce.first')).toBe(false);
+    }).pipe(Effect.provide(ExtensionsServiceLayer));
+    expect(disposeListener).toHaveBeenCalledTimes(1);
+  })
+);
 
-it('replays only the current snapshot to late subscribers', async () => {
-  const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
-  try {
-    const service = await runtime.runPromise(ExtensionsService);
+it.effect('replays only the current snapshot to late subscribers', ({ expect }) =>
+  Effect.gen(function* () {
+    const service = yield* ExtensionsService;
     installed = ['latest'];
     changed();
-    const latest = await runtime.runPromise(service.get);
-    const samples = await runtime.runPromise(service.changes.pipe(Stream.take(1), Stream.runCollect));
+    const latest = yield* service.get;
+    const samples = yield* service.changes.pipe(Stream.take(1), Stream.runCollect);
     expect(samples).toHaveLength(1);
     expect(samples[0]).toBe(latest);
-  } finally {
-    await runtime.dispose();
-  }
-});
+  }).pipe(Effect.provide(ExtensionsServiceLayer))
+);
 
-it('captures changes made while installing the native listener', async () => {
-  vi.mocked(vscode.extensions.onDidChange).mockImplementationOnce(() => {
-    installed = ['installed-during-registration'];
-    return { dispose: disposeListener };
-  });
-  const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
-  try {
-    expect([...(await runtime.runPromise(ExtensionsService.use(service => service.get)))]).toEqual([
-      'installed-during-registration'
-    ]);
-  } finally {
-    await runtime.dispose();
-  }
-});
+it.effect('captures changes made while installing the native listener', ({ expect }) =>
+  Effect.gen(function* () {
+    vi.mocked(vscode.extensions.onDidChange).mockImplementationOnce(() => {
+      installed = ['installed-during-registration'];
+      return { dispose: disposeListener };
+    });
+    const service = Context.get(yield* Layer.build(ExtensionsServiceLayer), ExtensionsService);
+    expect([...(yield* service.get)]).toEqual(['installed-during-registration']);
+  })
+);
 
-it('closes streams and ignores late host callbacks after disposal', async () => {
-  const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
-  const service = await runtime.runPromise(ExtensionsService);
-  const ready = Promise.withResolvers<void>();
-  const collecting = Effect.runPromiseExit(
-    service.changes.pipe(
-      Stream.tap(() => Effect.sync(() => ready.resolve())),
-      Stream.runDrain
-    )
-  );
-  await ready.promise;
-  await runtime.dispose();
-  expect(Exit.isSuccess(await collecting)).toBe(true);
+it.effect('closes streams and ignores late host callbacks after disposal', ({ expect }) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const service = Context.get(yield* Layer.buildWithScope(ExtensionsServiceLayer, scope), ExtensionsService);
+    const ready = yield* Deferred.make<void>();
+    const collecting = yield* service.changes.pipe(
+      Stream.tap(() => Deferred.succeed(ready, undefined)),
+      Stream.runDrain,
+      Effect.forkScoped
+    );
+    yield* Deferred.await(ready);
+    yield* Scope.close(scope, Exit.void);
+    expect(Exit.isSuccess(yield* Fiber.await(collecting))).toBe(true);
 
-  const snapshotReads = vi.spyOn(vscode.extensions, 'all', 'get');
-  snapshotReads.mockClear();
-  expect(() => {
-    installed = ['late'];
-    changed();
-  }).not.toThrow();
-  expect(snapshotReads).not.toHaveBeenCalled();
-  snapshotReads.mockRestore();
-  expect(disposeListener).toHaveBeenCalledTimes(1);
-});
+    const snapshotReads = vi.spyOn(vscode.extensions, 'all', 'get');
+    snapshotReads.mockClear();
+    try {
+      expect(() => {
+        installed = ['late'];
+        changed();
+      }).not.toThrow();
+      expect(snapshotReads).not.toHaveBeenCalled();
+    } finally {
+      snapshotReads.mockRestore();
+    }
+    expect(disposeListener).toHaveBeenCalledTimes(1);
+  })
+);
 
-it('shares one snapshot/listener with multiple owners using the same memo map', async () => {
-  const memoMap = Layer.makeMemoMapUnsafe();
-  const first = ManagedRuntime.make(ExtensionsServiceLayer, { memoMap });
-  const second = ManagedRuntime.make(ExtensionsServiceLayer, { memoMap });
-  try {
-    const a = await first.runPromise(ExtensionsService);
-    const b = await second.runPromise(ExtensionsService);
-    expect(a).toBe(b);
+it.effect('shares one snapshot/listener with multiple owners using the same memo map', ({ expect }) =>
+  Effect.gen(function* () {
+    const memoMap = yield* Layer.makeMemoMap;
+    const firstScope = yield* Scope.fork(yield* Effect.scope);
+    const secondScope = yield* Scope.fork(yield* Effect.scope);
+    const first = Context.get(
+      yield* Layer.buildWithMemoMap(ExtensionsServiceLayer, memoMap, firstScope),
+      ExtensionsService
+    );
+    const second = Context.get(
+      yield* Layer.buildWithMemoMap(ExtensionsServiceLayer, memoMap, secondScope),
+      ExtensionsService
+    );
+    expect(first).toBe(second);
     expect(vscode.extensions.onDidChange).toHaveBeenCalledTimes(1);
-    await first.dispose();
+    yield* Scope.close(firstScope, Exit.void);
     expect(disposeListener).not.toHaveBeenCalled();
     installed = ['still active'];
     changed();
-    expect([...(await second.runPromise(b.get))]).toEqual(['still active']);
-  } finally {
-    await first.dispose();
-    await second.dispose();
-  }
-  expect(disposeListener).toHaveBeenCalledTimes(1);
-});
+    expect([...(yield* second.get)]).toEqual(['still active']);
+    yield* Scope.close(secondScope, Exit.void);
+    expect(disposeListener).toHaveBeenCalledTimes(1);
+  })
+);
 
-it('retains native listener-disposal defects without leaving subscribers running', async () => {
-  const defect = new Error('listener cleanup failed');
-  disposeListener.mockImplementationOnce(() => {
-    throw defect;
-  });
-  const runtime = ManagedRuntime.make(ExtensionsServiceLayer);
-  const service = await runtime.runPromise(ExtensionsService);
-  const ready = Promise.withResolvers<void>();
-  const stream = Effect.runPromiseExit(
-    service.changes.pipe(
-      Stream.tap(() => Effect.sync(() => ready.resolve())),
-      Stream.runDrain
-    )
-  );
-  await ready.promise;
-  const exit = await Effect.runPromise(runtime.disposeEffect.pipe(Effect.exit));
-  expect(Exit.isFailure(exit)).toBe(true);
-  if (Exit.isFailure(exit))
-    expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
-  expect(Exit.isSuccess(await stream)).toBe(true);
-});
+it.effect('retains native listener-disposal defects without leaving subscribers running', ({ expect }) =>
+  Effect.gen(function* () {
+    const defect = new Error('listener cleanup failed');
+    disposeListener.mockImplementationOnce(() => {
+      throw defect;
+    });
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const service = Context.get(yield* Layer.buildWithScope(ExtensionsServiceLayer, scope), ExtensionsService);
+    const ready = yield* Deferred.make<void>();
+    const stream = yield* service.changes.pipe(
+      Stream.tap(() => Deferred.succeed(ready, undefined)),
+      Stream.runDrain,
+      Effect.forkScoped
+    );
+    yield* Deferred.await(ready);
+    const exit = yield* Scope.close(scope, Exit.void).pipe(Effect.exit);
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(exit.cause.reasons.some(reason => reason._tag === 'Die' && reason.defect === defect)).toBe(true);
+    expect(Exit.isSuccess(yield* Fiber.await(stream))).toBe(true);
+  })
+);
