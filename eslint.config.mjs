@@ -666,16 +666,13 @@ export default [
     }
   },
   {
-    rules: {
-      'guard-for-in': 'warn',
-      'no-prototype-builtins': 'warn',
-      'no-useless-escape': 'warn'
-    }
-  },
-  {
+    // These rules expect a JavaScript or TypeScript AST, not JSON or HTML.
     files: ['**/*.{js,cjs,mjs,ts,mts,cts,tsx}'],
     rules: {
-      'logical-assignment-operators': 'error'
+      'guard-for-in': 'warn',
+      'logical-assignment-operators': 'error',
+      'no-prototype-builtins': 'warn',
+      'no-useless-escape': 'warn'
     }
   },
   {
