@@ -176,6 +176,7 @@ class CheckpointService implements TreeDataProvider<BaseNode> {
     this._onDidChangeTreeData.fire(undefined);
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.TreeDataProvider.getTreeItem callback
   public getTreeItem(element: BaseNode): TreeItem {
     return element;
   }
@@ -382,9 +383,13 @@ class CheckpointNode extends BaseNode {
   }
 }
 
+const getLeafChildren = (): BaseNode[] => [];
+
 // Remove the tags when the nodes using the checkpointOverlayAction become editable.
 class CheckpointInfoActionScriptNode extends BaseNode {
   private checkpointOverlayAction: ApexExecutionOverlayAction;
+  public getChildren = getLeafChildren;
+
   constructor(cpOverlayActionInput: ApexExecutionOverlayAction) {
     super(EDITABLE_FIELD_LABEL_ACTION_SCRIPT + cpOverlayActionInput.ActionScript);
     this.checkpointOverlayAction = cpOverlayActionInput;
@@ -393,13 +398,12 @@ class CheckpointInfoActionScriptNode extends BaseNode {
     this.checkpointOverlayAction.ActionScript = actionScriptInput;
     this.label = EDITABLE_FIELD_LABEL_ACTION_SCRIPT + actionScriptInput;
   }
-  public getChildren(): BaseNode[] {
-    return [];
-  }
 }
 
 class CheckpointInfoActionScriptTypeNode extends BaseNode {
   private checkpointOverlayAction: ApexExecutionOverlayAction;
+  public getChildren = getLeafChildren;
+
   constructor(cpOverlayActionInput: ApexExecutionOverlayAction) {
     super(EDITABLE_FIELD_LABEL_ACTION_SCRIPT_TYPE + cpOverlayActionInput.ActionScriptType);
     this.checkpointOverlayAction = cpOverlayActionInput;
@@ -408,13 +412,12 @@ class CheckpointInfoActionScriptTypeNode extends BaseNode {
     this.checkpointOverlayAction.ActionScriptType = actionScriptTypeInput;
     this.label = EDITABLE_FIELD_LABEL_ACTION_SCRIPT_TYPE + actionScriptTypeInput;
   }
-  public getChildren(): BaseNode[] {
-    return [];
-  }
 }
 
 class CheckpointInfoIterationNode extends BaseNode {
   private checkpointOverlayAction: ApexExecutionOverlayAction;
+  public getChildren = getLeafChildren;
+
   constructor(cpOverlayActionInput: ApexExecutionOverlayAction) {
     super(EDITABLE_FIELD_LABEL_ITERATIONS + cpOverlayActionInput.Iteration);
     this.checkpointOverlayAction = cpOverlayActionInput;
@@ -423,9 +426,6 @@ class CheckpointInfoIterationNode extends BaseNode {
   public updateIterations(iterationInput: number) {
     this.checkpointOverlayAction.Iteration = iterationInput;
     this.label = EDITABLE_FIELD_LABEL_ITERATIONS + iterationInput;
-  }
-  public getChildren(): BaseNode[] {
-    return [];
   }
 }
 

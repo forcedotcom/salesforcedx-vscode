@@ -16,7 +16,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 import { EnvHttpProxyAgent } from 'undici';
-import { type RequestService } from '../requestService/requestService';
+import { type RequestConfig } from '../requestService/requestService';
 import { decodeDebuggerEnvelope, type DebuggerMessage } from './debuggerEvent';
 
 const channels = ['/systemTopic/ApexDebuggerSystemEvent', '/systemTopic/ApexDebuggerEvent'] as const;
@@ -30,7 +30,7 @@ type StreamingHandlers = {
   message: (message: DebuggerMessage) => void;
 };
 
-const sessionLayer = ({ proxyUrl, proxyAuthorization, proxyStrictSSL }: RequestService) => {
+const sessionLayer = ({ proxyUrl, proxyAuthorization, proxyStrictSSL }: RequestConfig) => {
   const dispatcher = Effect.acquireRelease(
     Effect.try(
       () =>
@@ -97,18 +97,20 @@ export class StreamingService {
   private connection?: Fiber.Fiber<void, never>;
   private closed = false;
 
-  public async subscribe(requestService: RequestService, handlers: StreamingHandlers): Promise<boolean> {
+  public async subscribe(requestConfig: RequestConfig, handlers: StreamingHandlers): Promise<boolean> {
     if (this.closed) {
       return false;
     }
     const ready = Deferred.makeUnsafe<boolean>();
     const connection = Effect.gen(function* () {
-      const instanceUrl = yield* Effect.try({ try: () => new URL(requestService.instanceUrl), catch: getErrorMessage });
-      const context = yield* Layer.build(CometdClient.layer.pipe(Layer.provideMerge(sessionLayer(requestService))));
+      const { instanceUrl: url, accessToken } = requestConfig;
+      if (!url || !accessToken) return yield* Effect.fail('Missing debugger org URL or access token');
+      const instanceUrl = yield* Effect.try({ try: () => new URL(url), catch: getErrorMessage });
+      const context = yield* Layer.build(CometdClient.layer.pipe(Layer.provideMerge(sessionLayer(requestConfig))));
       yield* Sessions.use(sessions =>
         sessions.sessionFromAccessToken({
           instanceUrl,
-          accessToken: requestService.accessToken
+          accessToken
         })
       ).pipe(
         Effect.flatMap(session => streamDebuggerEvents(session, handlers, ready)),

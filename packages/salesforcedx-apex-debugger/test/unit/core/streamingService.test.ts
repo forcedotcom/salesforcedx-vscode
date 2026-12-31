@@ -18,7 +18,7 @@ import {
 import { text } from 'node:stream/consumers';
 import { type DebuggerMessage } from '../../../src/core/debuggerEvent';
 import { StreamingService } from '../../../src/core/streamingService';
-import { RequestService } from '../../../src/requestService/requestService';
+import { createRequestConfig, type RequestConfig } from '../../../src/requestService/requestService';
 
 const systemChannel = '/systemTopic/ApexDebuggerSystemEvent';
 const userChannel = '/systemTopic/ApexDebuggerEvent';
@@ -45,7 +45,7 @@ const listen = async (server: Server) => {
 describe('Apex debugger CometD transport', () => {
   const servers: Server[] = [];
   let service: StreamingService;
-  let requestService: RequestService;
+  let requestConfig: RequestConfig;
   let requests: Array<{ message: BayeuxRequest; url?: string; authorization?: string; proxyAuthorization?: string }>;
 
   const serve = async (respond: (message: BayeuxRequest) => unknown[] | Promise<unknown[]>) => {
@@ -69,7 +69,7 @@ describe('Apex debugger CometD transport', () => {
     });
     servers.push(server);
     const port = await listen(server);
-    requestService.instanceUrl = `http://127.0.0.1:${port}`;
+    requestConfig.instanceUrl = `http://127.0.0.1:${port}`;
     return port;
   };
 
@@ -83,8 +83,8 @@ describe('Apex debugger CometD transport', () => {
 
   beforeEach(() => {
     service = new StreamingService();
-    requestService = new RequestService();
-    requestService.accessToken = 'test-token';
+    requestConfig = createRequestConfig();
+    requestConfig.accessToken = 'test-token';
     requests = [];
   });
 
@@ -137,7 +137,7 @@ describe('Apex debugger CometD transport', () => {
 
     const callbacks = handlers();
     const ready = vi.fn();
-    const subscribed = service.subscribe(requestService, callbacks).then(ready);
+    const subscribed = service.subscribe(requestConfig, callbacks).then(ready);
     await secondSubscribe.promise;
     expect(callbacks.connected.mock.calls).toEqual([[systemChannel]]);
     expect(ready).not.toHaveBeenCalled();
@@ -183,7 +183,7 @@ describe('Apex debugger CometD transport', () => {
       return [{ ...acknowledge(message), clientId: 'client-1', advice: { interval: 100 } }];
     });
     const callbacks = handlers();
-    await expect(service.subscribe(requestService, callbacks)).resolves.toBe(false);
+    await expect(service.subscribe(requestConfig, callbacks)).resolves.toBe(false);
     expect(callbacks.error).toHaveBeenCalledWith('403::Subscription denied');
     expect(callbacks.disconnected.mock.calls).toEqual([[systemChannel]]);
     expect(requests.map(({ message }) => message)).toContainEqual({
@@ -206,7 +206,7 @@ describe('Apex debugger CometD transport', () => {
     });
 
     const callbacks = handlers();
-    const subscribed = service.subscribe(requestService, callbacks);
+    const subscribed = service.subscribe(requestConfig, callbacks);
     await pending.promise;
     await service.disconnect();
     ack.resolve();
@@ -219,7 +219,7 @@ describe('Apex debugger CometD transport', () => {
   it('does not open a connection when launch obtains credentials after disconnect', async () => {
     await serve(message => [{ ...acknowledge(message), clientId: 'client-1', advice: { interval: 100 } }]);
     await service.disconnect();
-    await expect(service.subscribe(requestService, handlers())).resolves.toBe(false);
+    await expect(service.subscribe(requestConfig, handlers())).resolves.toBe(false);
     expect(requests).toHaveLength(0);
   });
 
@@ -243,10 +243,10 @@ describe('Apex debugger CometD transport', () => {
       response.on('close', () => upstream.destroy());
     });
     servers.push(proxy);
-    requestService.proxyUrl = `http://127.0.0.1:${await listen(proxy)}`;
-    requestService.proxyAuthorization = 'Basic test-proxy-auth';
+    requestConfig.proxyUrl = `http://127.0.0.1:${await listen(proxy)}`;
+    requestConfig.proxyAuthorization = 'Basic test-proxy-auth';
 
-    await expect(service.subscribe(requestService, handlers())).resolves.toBe(true);
+    await expect(service.subscribe(requestConfig, handlers())).resolves.toBe(true);
     await service.disconnect();
     expect(proxyHeaders.length).toBeGreaterThan(0);
     expect(proxyHeaders.every(header => header === 'Basic test-proxy-auth')).toBe(true);

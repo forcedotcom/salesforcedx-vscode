@@ -68,7 +68,7 @@ import { SessionService } from '../core/sessionService';
 import { StreamingService } from '../core/streamingService';
 import { extractJsonObject } from '../extractJsonObject';
 import { nls } from '../messages';
-import { RequestService } from '../requestService/requestService';
+import { createRequestConfig, executeRequest } from '../requestService/requestService';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../workspaceSettings';
 
@@ -453,7 +453,8 @@ export class MapTupleContainer implements VariableContainer {
 }
 
 export class ApexDebug extends LoggingDebugSession {
-  protected myRequestService = new RequestService();
+  // Keep the same config object as launch resolves workspace settings and org credentials.
+  protected readonly requestConfig = createRequestConfig();
   protected mySessionService!: SessionService;
   protected myBreakpointService!: BreakpointService;
   protected myStreamingService = new StreamingService();
@@ -596,8 +597,8 @@ export class ApexDebug extends LoggingDebugSession {
           );
           return this.sendResponse(response);
         }
-        this.myRequestService.instanceUrl = isvDebuggerUrl;
-        this.myRequestService.accessToken = isvDebuggerSid;
+        this.requestConfig.instanceUrl = isvDebuggerUrl;
+        this.requestConfig.accessToken = isvDebuggerSid;
       } else {
         try {
           const conn = await this.getTargetOrgConnection();
@@ -606,8 +607,8 @@ export class ApexDebug extends LoggingDebugSession {
             this.errorToDebugConsole(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
             return this.sendResponse(response);
           }
-          this.myRequestService.instanceUrl = conn.instanceUrl;
-          this.myRequestService.accessToken = conn.accessToken;
+          this.requestConfig.instanceUrl = conn.instanceUrl;
+          this.requestConfig.accessToken = conn.accessToken;
         } catch (error) {
           response.message = getErrorMessage(error);
           return this.sendResponse(response);
@@ -706,8 +707,8 @@ export class ApexDebug extends LoggingDebugSession {
       if (!conn.instanceUrl || !conn.accessToken) {
         throw new Error(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
       }
-      this.myRequestService.instanceUrl = conn.instanceUrl;
-      this.myRequestService.accessToken = conn.accessToken;
+      this.requestConfig.instanceUrl = conn.instanceUrl;
+      this.requestConfig.accessToken = conn.accessToken;
       return conn;
     } catch (error) {
       throw new Error(`${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`);
@@ -717,15 +718,15 @@ export class ApexDebug extends LoggingDebugSession {
   private initBreakpointSessionServices(args: LaunchRequestArguments): void {
     if (args?.workspaceSettings) {
       const workspaceSettings: WorkspaceSettings = args.workspaceSettings;
-      this.myRequestService.proxyUrl = workspaceSettings.proxyUrl;
-      this.myRequestService.proxyStrictSSL = workspaceSettings.proxyStrictSSL;
-      this.myRequestService.proxyAuthorization = workspaceSettings.proxyAuth;
-      this.myRequestService.connectionTimeoutMs = workspaceSettings.connectionTimeoutMs;
+      this.requestConfig.proxyUrl = workspaceSettings.proxyUrl;
+      this.requestConfig.proxyStrictSSL = workspaceSettings.proxyStrictSSL;
+      this.requestConfig.proxyAuthorization = workspaceSettings.proxyAuth;
+      this.requestConfig.connectionTimeoutMs = workspaceSettings.connectionTimeoutMs;
     }
 
     // initialize services
-    this.mySessionService = new SessionService(this.myRequestService);
-    this.myBreakpointService = new BreakpointService(this.myRequestService);
+    this.mySessionService = new SessionService(this.requestConfig);
+    this.myBreakpointService = new BreakpointService(this.requestConfig);
   }
 
   private setValidBreakpointLines(args: LaunchRequestArguments): void {
@@ -863,7 +864,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new RunCommand(requestId));
+        await executeRequest(this.requestConfig)(new RunCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -878,7 +879,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepOverCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepOverCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -895,7 +896,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepIntoCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepIntoCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -912,7 +913,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepOutCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepOutCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -947,7 +948,7 @@ export class ApexDebug extends LoggingDebugSession {
           TRACE_CATEGORY_VARIABLES,
           `stackTraceRequest: args threadId=${args.threadId} startFrame=${args.startFrame} levels=${args.levels}`
         );
-        const responseString = await this.myRequestService.execute(new StateCommand(requestId));
+        const responseString = await executeRequest(this.requestConfig)(new StateCommand(requestId));
         return responseString;
       });
       const stateRespObj: DebuggerResponse = JSON.parse(stateResponse);
@@ -1107,7 +1108,7 @@ export class ApexDebug extends LoggingDebugSession {
   }
 
   public async fetchFrameVariables(frameInfo: ApexDebugStackFrameInfo): Promise<void> {
-    const frameResponse = await this.myRequestService.execute(
+    const frameResponse = await executeRequest(this.requestConfig)(
       new FrameCommand(frameInfo.requestId, frameInfo.frameNumber)
     );
     const frameRespObj: DebuggerResponse = JSON.parse(frameResponse);
@@ -1216,7 +1217,7 @@ export class ApexDebug extends LoggingDebugSession {
       TRACE_CATEGORY_VARIABLES,
       `fetchReferences: fetching references with apexIds=${apexIds} (request ${requestId})`
     );
-    const referencesResponse = await this.myRequestService.execute(new ReferencesCommand(requestId, ...apexIds));
+    const referencesResponse = await executeRequest(this.requestConfig)(new ReferencesCommand(requestId, ...apexIds));
     const referencesResponseObj: DebuggerResponse = JSON.parse(referencesResponse);
     if (referencesResponseObj.referencesResponse?.references?.references) {
       this.populateReferences(referencesResponseObj.referencesResponse.references.references, requestId);
@@ -1298,7 +1299,7 @@ export class ApexDebug extends LoggingDebugSession {
   }
 
   private async connectStreaming(): Promise<boolean> {
-    return this.myStreamingService.subscribe(this.myRequestService, {
+    return this.myStreamingService.subscribe(this.requestConfig, {
       connected: channel => this.printToDebugConsole(nls.localize('streaming_connected_text', channel)),
       disconnected: channel => this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel)),
       error: reason => this.errorToDebugConsole(`${nls.localize('streaming_error_text')}: ${reason}`),
