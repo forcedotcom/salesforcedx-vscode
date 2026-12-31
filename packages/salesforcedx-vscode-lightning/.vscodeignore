@@ -17,7 +17,6 @@ test-results/**
 !dist/resources/typings/auraGlobals.d.ts
 coverage
 junit*
-jest.config.js
 .eslint.json
 esbuild.config.mjs
 vitest.config.mts

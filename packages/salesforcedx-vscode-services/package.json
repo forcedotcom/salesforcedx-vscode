@@ -47,6 +47,7 @@
     "@opentelemetry/sdk-trace": "3.1.2",
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/core": "^9.6.0",
+    "@salesforce/effect-schemas": "^1.2.0",
     "@salesforce/o11y-reporter": "^1.8.5",
     "@salesforce/salesforcedx-utils": "workspace:*",
     "@salesforce/source-deploy-retrieve": "^13.14.1",
@@ -63,9 +64,7 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@jest/globals": "30.4.1",
     "@salesforce/playwright-vscode-ext": "*",
-    "jest-mock": "30.4.1",
     "memfs": "^4.38.1",
     "svgtofont": "^6.5.2"
   },

@@ -506,7 +506,7 @@ try {
       assert.equal(catalog.nativeConnection, true);
       assert.equal(catalog.sameLegacyConnection, true);
       assert.deepEqual(catalog.contextKeys, catalog.expectedContextKeys);
-      assert.equal(catalog.contextKeys.length, 35);
+      assert.equal(catalog.contextKeys.length, 36);
       assert.equal(catalog.createdExtensionListeners, 1);
       assert.equal(catalog.disposedExtensionListeners, 1);
       assert.equal(catalog.traceFlagsClosed, true);
