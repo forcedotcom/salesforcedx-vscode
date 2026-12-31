@@ -65,7 +65,8 @@ import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as vscode from 'vscode';
 import { isServicesRuntimeReady } from '../../src/servicesRuntime';
-import { ConnectionService, publicServiceKeys } from '@salesforce/vscode-services/v2';
+import * as legacyServices from '@salesforce/vscode-services';
+import { ConnectionService, RecordService, publicServiceKeys } from '@salesforce/vscode-services/v2';
 
 const { mockSeedTelemetryIdentities } = vi.hoisted(() => ({
   mockSeedTelemetryIdentities: vi.fn()
@@ -346,8 +347,14 @@ describe('Extension', () => {
     expect(api.services).toBeDefined();
     expect(api.services.ConnectionService).toBeDefined();
     expect(api.v2.services.ProjectService).toBeDefined();
+    expect(api.v2.services.RecordService).toBe(RecordService);
+    expect(legacyServices).not.toHaveProperty('RecordService');
+    expect(api.services).not.toHaveProperty('RecordService');
     const services = api.v2.services.prebuiltServicesDependencies;
     Context.get(services, ConnectionService);
+    expect(Effect.runSync(RecordService.pipe(Effect.provide(api.v2.services.prebuiltServicesLayer)))).toBe(
+      Context.get(services, RecordService)
+    );
     expect([...services.mapUnsafe.keys()].toSorted()).toEqual(
       Object.values(publicServiceKeys)
         .map(key => key.key)

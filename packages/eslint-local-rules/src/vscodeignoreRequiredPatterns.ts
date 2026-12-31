@@ -30,7 +30,6 @@ const REQUIRED_STATIC_ENTRIES = [
   '.circular-deps.json',
   '.eslintcache',
   '.gitignore',
-  'jest.config.js',
   'tsconfig.json',
   '.eslint.json'
 ];
