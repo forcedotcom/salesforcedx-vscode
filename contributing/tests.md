@@ -8,11 +8,11 @@ describes them and gives pointers on how to run/debug them.
 The test types from most preferred to least preferred are:
 
 1. Unit Tests - Vitest: Found under the test/unit directory.
-   - `npm run test`
+   - `pnpm test`
 1. End to End Tests - Playwright: Found in each extension's test/playwright directory.
    - Run spec-by-spec via IDE or via `npm run playwright` in the extension package
 
-To run all unit tests, execute `npm run compile && npm run test` from the root folder.
+Run `pnpm test` from the repository root. Wireit runs the required compile steps.
 Instructions for running Playwright E2E tests locally are in [.claude/skills/playwright-e2e/SKILL.md](../.claude/skills/playwright-e2e/SKILL.md).
 
 ### Unit Tests
@@ -33,11 +33,9 @@ Unit tests priorities are as follows:
   - Example:
     - File under test: `src/commands/auth/authParamsGatherer.ts`
     - Test File location and name: `test/unit/commands/auth/authParamsGatherer.test.ts`
-- Tests can be executed from the IDE, command line, or via npm script.
+- Run tests from the IDE or through Wireit:
   - IDE: use the Vitest extension's Run & Debug CodeLens in test files.
-  - Command line: `npx vitest run` executes all unit tests in a package. Retained Jest integration tests use `npx jest -c jest.integration.config.js`.
-  - npm scripts:
-    - `npm run test`
+  - Single package: `pnpm --filter <package-name> test` from the repository root.
 
 #### Vitest Information
 

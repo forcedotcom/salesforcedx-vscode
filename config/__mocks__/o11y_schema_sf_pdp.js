@@ -1,2 +1,2 @@
-// Mock for Jest - o11y_schema is ESM-only, Jest runs CJS
+// Stub the telemetry schema in Vitest suites.
 module.exports = { pdpEventSchema: {} };
