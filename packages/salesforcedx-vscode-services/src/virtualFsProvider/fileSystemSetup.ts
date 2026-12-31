@@ -76,7 +76,7 @@ const waitForWorkspaceFolders = () =>
   );
 
 /** Sets up the virtual file system for the extension */
-export const fileSystemSetup = Effect.fn('fileSystemSetup')(function* () {
+const fileSystemSetup = Effect.fn('fileSystemSetup')(function* () {
   const registry = yield* MetadataRegistryService;
   const protectionReady = yield* Deferred.make<boolean>();
 
