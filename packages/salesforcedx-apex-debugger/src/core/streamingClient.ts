@@ -9,7 +9,7 @@ import { Client } from 'faye';
 import * as os from 'node:os';
 import { DEFAULT_STREAMING_TIMEOUT_MS } from '../constants';
 import { nls } from '../messages';
-import { type RequestService } from '../requestService/requestService';
+import { type RequestConfig } from '../requestService/requestService';
 
 export type ApexDebuggerEventType =
   | 'ApexException'
@@ -121,16 +121,16 @@ export class StreamingClient {
   private replayId = -1;
   private clientInfo: StreamingClientInfo;
 
-  constructor(url: string, requestService: RequestService, clientInfo: StreamingClientInfo) {
+  constructor(url: string, requestConfig: Readonly<RequestConfig>, clientInfo: StreamingClientInfo) {
     this.clientInfo = clientInfo;
     this.client = new Client(url, {
       timeout: this.clientInfo.timeout,
       proxy: {
-        origin: requestService.proxyUrl,
-        auth: requestService.proxyAuthorization
+        origin: requestConfig.proxyUrl,
+        auth: requestConfig.proxyAuthorization
       }
     });
-    this.client.setHeader('Authorization', `OAuth ${requestService.accessToken}`);
+    this.client.setHeader('Authorization', `OAuth ${requestConfig.accessToken}`);
     this.client.setHeader('Content-Type', 'application/json');
   }
 
