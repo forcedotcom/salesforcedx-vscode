@@ -19,7 +19,7 @@ export const packageJsonCatalogDeps: Rule.RuleModule & { meta: { defaultOptions:
     type: 'problem',
     docs: {
       description:
-        'Require pnpm catalog-managed dependencies to use catalog: references, and catalog: references to have a catalog entry'
+        'Require pnpm catalog-managed devDependencies to use catalog: references, and catalog: references to have a catalog entry'
     },
     schema: [
       {
@@ -56,7 +56,10 @@ export const packageJsonCatalogDeps: Rule.RuleModule & { meta: { defaultOptions:
           return;
         }
 
-        for (const section of ['dependencies', 'devDependencies']) {
+        // devDependencies only: runtime dependencies of publishable packages must keep
+        // literal ranges because packed manifests install outside the pnpm workspace,
+        // where catalog: cannot resolve.
+        for (const section of ['devDependencies']) {
           const found = findNodeAtPath(ast, [section]);
           const obj = found[0];
           if (obj?.type !== 'Object') {

@@ -139,7 +139,7 @@
     "@effect/platform-node": "^4.2.1",
     "@salesforce/salesforcedx-utils": "*",
     "@modelcontextprotocol/sdk": "1.32.0",
-    "@playwright/test": "catalog:",
+    "@playwright/test": "^1.64.1",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "@vscode/test-electron": "3.1.0",
     "effect": "^4.2.2"
