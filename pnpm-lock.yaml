@@ -164,6 +164,9 @@ settings:
 
 catalogs:
   default:
+    '@lwc/engine-dom':
+      specifier: ^9.0.0
+      version: 9.6.1
     '@playwright/test':
       specifier: ^1.64.1
       version: 1.65.1
@@ -247,6 +250,9 @@ importers:
       '@html-eslint/parser':
         specifier: 0.59.0
         version: 0.59.0
+      '@lwc/engine-dom':
+        specifier: 'catalog:'
+        version: 9.6.1
       '@octokit/core':
         specifier: ^7
         version: 7.0.8
@@ -839,6 +845,9 @@ importers:
         specifier: ^3.1.0
         version: 3.2.0
     devDependencies:
+      '@lwc/engine-dom':
+        specifier: 'catalog:'
+        version: 9.6.1
       '@types/ejs':
         specifier: ^3.1.5
         version: 3.1.5
@@ -1724,7 +1733,7 @@ importers:
         specifier: ^7.0.0
         version: 7.29.7(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
       '@lwc/engine-dom':
-        specifier: ^9.0.0
+        specifier: 'catalog:'
         version: 9.6.1
       '@lwc/eslint-plugin-lwc':
         specifier: ^3.5.0

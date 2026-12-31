@@ -31,6 +31,7 @@
     "@eslint/json": "^0.14.0",
     "@html-eslint/eslint-plugin": "0.59.0",
     "@html-eslint/parser": "0.59.0",
+    "@lwc/engine-dom": "catalog:",
     "@octokit/core": "^7",
     "@octokit/webhooks-types": "7.6.1",
     "@playwright/test": "catalog:",
