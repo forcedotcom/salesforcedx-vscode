@@ -673,6 +673,12 @@ export default [
     }
   },
   {
+    files: ['**/*.{js,cjs,mjs,ts,mts,cts,tsx}'],
+    rules: {
+      'logical-assignment-operators': 'error'
+    }
+  },
+  {
     files: [
       'packages/salesforcedx**/test/unit/**/*',
       'packages/salesforcedx-apex-replay-debugger/test/integration/**/*',

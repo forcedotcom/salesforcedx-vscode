@@ -122,9 +122,9 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     config: ReplayDebugConfiguration,
     selectedLogFile: SelectedLogFile | undefined
   ): Promise<vscode.DebugConfiguration | undefined> {
-    config.name = config.name || nls.localize('config_name_text');
-    config.type = config.type || DEBUGGER_TYPE;
-    config.request = config.request || DEBUGGER_LAUNCH_TYPE;
+    config.name ||= nls.localize('config_name_text');
+    config.type ||= DEBUGGER_TYPE;
+    config.request ||= DEBUGGER_LAUNCH_TYPE;
     const logFile = isString(config.logFile) ? config.logFile : LOG_FILE_PROMPT;
     config.logFile = logFile;
     if (isUndefined(config.stopOnEntry)) {
