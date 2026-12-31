@@ -8,10 +8,12 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import { extractAnonApexSource, type HeapDumpResult } from '@salesforce/salesforcedx-apex-replay-debugger';
 import { errorToString } from '@salesforce/salesforcedx-utils';
+import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isString, isUndefined } from 'effect/Predicate';
+import { isString, isUndefined, not } from 'effect/Predicate';
+import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
 import { getDialogStartingPath, updateLastOpened } from '../activation/getDialogStartingPath';
@@ -23,6 +25,10 @@ import { resolveReplaySourceUris } from '../services/replaySourceUris';
 import { getRuntime } from '../services/runtime';
 
 const LOG_FILE_PROMPT = '${command:AskForLogFileName}';
+
+class ReplayLogReadError extends Schema.TaggedError<ReplayLogReadError>()('ReplayLogReadError', {
+  message: Schema.String
+}) {}
 
 type SelectedLogFile = {
   readonly contents: string;
@@ -107,25 +113,23 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     config: vscode.DebugConfiguration,
     _token?: vscode.CancellationToken
   ): vscode.ProviderResult<vscode.DebugConfiguration> {
-    return getRuntime()
-      .runPromise(
-        selectLogFile(config, this.extensionContext).pipe(
-          Effect.flatMap(selectedLogFile =>
-            Effect.promise(() => resolveReplayDebugConfiguration(config, selectedLogFile))
-          ),
-          Effect.map(Option.fromNullishOr),
-          Effect.catchTag('UserCancellationError', () => Effect.succeed(Option.none<vscode.DebugConfiguration>())),
-          Effect.map(Option.getOrUndefined)
-        )
-      )
-      .catch(async err => vscode.window.showErrorMessage(errorToString(err), { modal: true }).then(() => undefined));
+    return selectLogFile(config, this.extensionContext).pipe(
+      Effect.flatMap(selectedLogFile => resolveReplayDebugConfiguration(config, selectedLogFile)),
+      Effect.catchTag('UserCancellationError', () => Effect.succeed(undefined)),
+      Effect.catchCauseIf(not(Cause.hasInterrupts), cause =>
+        Effect.promise(() =>
+          vscode.window.showErrorMessage(cause.pipe(Cause.squash, errorToString), { modal: true })
+        ).pipe(Effect.as(undefined))
+      ),
+      getRuntime().runPromise
+    );
   }
 }
 
-const resolveReplayDebugConfiguration = async (
+const resolveReplayDebugConfiguration = Effect.fn('ApexReplayDebugger.resolveReplayDebugConfiguration')(function* (
   config: ReplayDebugConfiguration,
   selectedLogFile: SelectedLogFile | undefined
-): Promise<vscode.DebugConfiguration | undefined> => {
+) {
   config.name = config.name || nls.localize('config_name_text');
   config.type = config.type || DEBUGGER_TYPE;
   config.request = config.request || DEBUGGER_LAUNCH_TYPE;
@@ -138,68 +142,57 @@ const resolveReplayDebugConfiguration = async (
     config.trace = true;
   }
 
-  try {
-    config.lineBreakpointInfo = await getRuntime().runPromise(
-      LineBreakpointMetadataService.use(service => service.ensure(apexBreakpointUris()))
-    );
-  } catch (error) {
-    config.lineBreakpointInfo = [];
-    Console.warn(`Failed to resolve Apex breakpoint metadata: ${errorToString(error)}`).pipe(Effect.runSync);
-  }
+  config.lineBreakpointInfo = yield* LineBreakpointMetadataService.use(service =>
+    service.ensure(apexBreakpointUris())
+  ).pipe(
+    Effect.catchCauseIf(not(Cause.hasInterrupts), cause =>
+      Console.warn(`Failed to resolve Apex breakpoint metadata: ${cause.pipe(Cause.squash, errorToString)}`).pipe(
+        Effect.as([])
+      )
+    )
+  );
 
-  // Handle log file reading for web compatibility
-  const logFileContents = await (async (): Promise<string | undefined> => {
-    if (logFile && logFile !== LOG_FILE_PROMPT) {
-      // Direct file path provided
-      try {
-        const contents = await getRuntime().runPromise(readLogFile(logFile));
-        config.logFileContents = contents;
-        config.logFilePath = logFile;
-        config.logFileName = getBasename(logFile);
-        // Remove logFile since we're now using logFileContents
-        delete config.logFile;
-        return contents;
-      } catch (error) {
-        Console.error('Failed to read log file:', error).pipe(Effect.runSync);
-        // errorToString keeps the single-line message; interpolating the runPromise rejection would
-        // paste Effect's multi-line pretty-printed cause (with stack) into the modal dialog.
-        throw new Error(`Failed to read log file: ${errorToString(error)}`);
-      }
-    }
-    if (selectedLogFile) {
-      config.logFileContents = selectedLogFile.contents;
-      config.logFilePath = selectedLogFile.path;
-      config.logFileName = selectedLogFile.name;
-      // Remove logFile since we're now using logFileContents
-      delete config.logFile;
-      return selectedLogFile.contents;
-    }
-    return isString(config.logFileContents) ? config.logFileContents : undefined;
-  })();
+  const resolvedLogFile = logFile && logFile !== LOG_FILE_PROMPT ? yield* readLogFile(logFile) : selectedLogFile;
+  if (resolvedLogFile) {
+    config.logFileContents = resolvedLogFile.contents;
+    config.logFilePath = resolvedLogFile.path;
+    config.logFileName = resolvedLogFile.name;
+    // Remove logFile since we're now using logFileContents
+    delete config.logFile;
+  }
+  const logFileContents = isString(config.logFileContents) ? config.logFileContents : undefined;
 
   if (logFileContents === undefined) {
     return config;
   }
-  config.sourceUriMapping = await getRuntime().runPromise(
-    resolveReplaySourceUris(logFileContents, config.lineBreakpointInfo ?? [])
-  );
+  config.sourceUriMapping = yield* resolveReplaySourceUris(logFileContents, config.lineBreakpointInfo);
   if (logFileContents.includes('|HEAP_DUMP|')) {
-    config.heapDumpResults = await resolveHeapDumpResults(logFileContents);
+    config.heapDumpResults = yield* resolveHeapDumpResults(logFileContents);
   }
   if (!isString(config.anonApexFilePath)) {
-    await resolveAnonApexFilePath(config, logFileContents);
+    yield* resolveAnonApexFilePath(config, logFileContents);
   }
 
   return config;
-};
+});
 
 /**
  * Reads a log file through FsService so desktop and web (virtual fs) both work.
- * Fails with FsServiceError; the promise-based callers keep their own error handling.
+ * Includes the direct-path failure context in the modal message.
  */
 const readLogFile = Effect.fn('ApexReplayDebugger.readLogFile')(function* (filePath: string) {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  return yield* api.v2.services.FsService.use(service => service.readFile(filePath));
+  const contents = yield* (yield* ExtensionProviderService).getServicesApi.pipe(
+    Effect.flatMap(api => api.v2.services.FsService.use(service => service.readFile(filePath))),
+    Effect.catchCauseIf(not(Cause.hasInterrupts), cause => {
+      const error = Cause.squash(cause);
+      return Console.error('Failed to read log file:', error).pipe(
+        Effect.andThen(
+          Effect.fail(new ReplayLogReadError({ message: `Failed to read log file: ${errorToString(error)}` }))
+        )
+      );
+    })
+  );
+  return { contents, path: filePath, name: getBasename(filePath) } satisfies SelectedLogFile;
 });
 
 /**
@@ -207,7 +200,7 @@ const readLogFile = Effect.fn('ApexReplayDebugger.readLogFile')(function* (fileP
  * Non-fatal: an org-resolution/fetch failure attaches a single error marker so the adapter surfaces it,
  * matching prior behavior where a failed fetch still launches the session.
  */
-const resolveHeapDumpResults = (logFileContents: string): Promise<HeapDumpResult[]> => {
+const resolveHeapDumpResults = (logFileContents: string) => {
   // Org/connection resolution failures keep the localized org-info label; a SoqlError
   // is the tooling query failure, so it surfaces its own message rather than being mislabeled as org-info.
   const orgInfoError = (error: unknown): Effect.Effect<HeapDumpResult[]> =>
@@ -222,8 +215,7 @@ const resolveHeapDumpResults = (logFileContents: string): Promise<HeapDumpResult
       Effect.succeed<HeapDumpResult[]>([{ heapDumpId: '', error: errorToString(error) }])
     ),
     // Everything else (org/connection resolution failures) keeps the localized org-info label.
-    Effect.catch(orgInfoError),
-    getRuntime().runPromise
+    Effect.catch(orgInfoError)
   );
 };
 
@@ -237,25 +229,28 @@ const getBasename = (filePath: string): string => {
 
 /** Populates config.anonApexFilePath (and lineOffset) from an Execute Anonymous log, matching it against
  * workspace source when possible and falling back to a synthetic .apex file written next to the log. */
-const resolveAnonApexFilePath = async (config: vscode.DebugConfiguration, logFileContents: string): Promise<void> => {
+const resolveAnonApexFilePath = Effect.fn('ApexReplayDebugger.resolveAnonApexFilePath')(function* (
+  config: vscode.DebugConfiguration,
+  logFileContents: string
+) {
   const anonSource = extractAnonApexSource(logFileContents);
   if (anonSource === undefined) {
     return;
   }
-  const matched = await findMatchingSourceFile(anonSource);
+  const matched = yield* findMatchingSourceFile(anonSource);
   if (!matched) {
     if (!isString(config.logFilePath)) {
       return;
     }
     const apexFilePath = config.logFilePath.replace(/\.log$/, '.apex');
-    config.anonApexFilePath = await getRuntime().runPromise(writeAnonApexFile(apexFilePath, anonSource));
+    config.anonApexFilePath = yield* writeAnonApexFile(apexFilePath, anonSource);
     return;
   }
   config.anonApexFilePath = matched.filePath;
   if (matched.lineOffset > 0) {
     config.anonApexLineOffset = matched.lineOffset;
   }
-};
+});
 
 const writeAnonApexFile = Effect.fn('ApexReplayDebugger.writeAnonApexFile')(function* (
   filePath: string,
@@ -269,34 +264,32 @@ const writeAnonApexFile = Effect.fn('ApexReplayDebugger.writeAnonApexFile')(func
 
 type SourceMatch = { filePath: string; lineOffset: number };
 
-const findMatchingSourceFile = async (source: string): Promise<SourceMatch | undefined> => {
-  const candidates = await vscode.workspace.findFiles('**/*.{apex,cls,trigger}', '**/{.sf,.sfdx,.git,node_modules}/**');
-  return getRuntime().runPromise(
-    Effect.gen(function* () {
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const sourceLines = source.trimEnd().split(/\r?\n/);
-      for (const candidate of candidates) {
-        const result = yield* Effect.option(
-          api.v2.services.FsService.use(service => service.readFile(candidate.fsPath))
-        );
-        if (Option.isNone(result)) {
-          continue;
-        }
-        // Exact match (whole file is the source, e.g. a .apex file)
-        if (result.value.trimEnd() === source.trimEnd()) {
-          return { filePath: candidate.fsPath, lineOffset: 0 };
-        }
-        // Subsequence match: find sourceLines as a contiguous block within fileLines
-        const fileLines = result.value.split(/\r?\n/);
-        if (sourceLines.length < fileLines.length) {
-          for (let i = 0; i <= fileLines.length - sourceLines.length; i++) {
-            if (sourceLines.every((line, j) => fileLines[i + j].trim() === line.trim())) {
-              return { filePath: candidate.fsPath, lineOffset: i };
-            }
-          }
+const findMatchingSourceFile = Effect.fn('ApexReplayDebugger.findMatchingSourceFile')(function* (source: string) {
+  const candidates = yield* Effect.promise(() =>
+    vscode.workspace.findFiles('**/*.{apex,cls,trigger}', '**/{.sf,.sfdx,.git,node_modules}/**')
+  );
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const sourceLines = source.trimEnd().split(/\r?\n/);
+  for (const candidate of candidates) {
+    const result = yield* api.v2.services.FsService.use(service => service.readFile(candidate.fsPath)).pipe(
+      Effect.option
+    );
+    if (Option.isNone(result)) {
+      continue;
+    }
+    // Exact match (whole file is the source, e.g. a .apex file)
+    if (result.value.trimEnd() === source.trimEnd()) {
+      return { filePath: candidate.fsPath, lineOffset: 0 } satisfies SourceMatch;
+    }
+    // Subsequence match: find sourceLines as a contiguous block within fileLines
+    const fileLines = result.value.split(/\r?\n/);
+    if (sourceLines.length < fileLines.length) {
+      for (let i = 0; i <= fileLines.length - sourceLines.length; i++) {
+        if (sourceLines.every((line, j) => fileLines[i + j].trim() === line.trim())) {
+          return { filePath: candidate.fsPath, lineOffset: i } satisfies SourceMatch;
         }
       }
-      return undefined;
-    })
-  );
-};
+    }
+  }
+  return undefined;
+});
