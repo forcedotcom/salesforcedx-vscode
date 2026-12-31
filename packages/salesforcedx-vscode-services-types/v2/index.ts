@@ -142,6 +142,15 @@ export {
 } from './metadataDescribeService.js';
 export { QueryService, type QueryOptions, type QueryPageError, type QueryServiceResult } from './queryService.js';
 export {
+  RecordService,
+  RecordRequestError,
+  RecordRejectedError,
+  type Fields,
+  type RecordTarget,
+  type RecordById,
+  type RecordError
+} from './recordService.js';
+export {
   TransmogrifierService,
   type DescribeSObjectResult,
   type RestSObjectDescribeTransmogrifierInput,

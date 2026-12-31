@@ -221,8 +221,6 @@ Node's [type stripping](https://nodejs.org/docs/v24.12.0/api/typescript.html) is
 
 `pnpm check:scripts` uses `scripts/tsconfig.native.json` to check `.mts`/`.cts` files under `scripts/`, `test/`, and the included package script directories with `NodeNext`, `erasableSyntaxOnly`, and `verbatimModuleSyntax`. Add converted automation to `scripts/automation.test.mts` and `lint:scripts`; keep imported local helpers inside the config's include patterns. Package script directories use a local `tsconfig.json` extending the native config so ESLint checks the same types. Repository tooling runs TypeScript directly with Node; `scripts/tsconfig.json` checks test helpers used by Vitest.
 
-`typescript` remains for type-checking and `ts-jest` for Jest transforms.
-
 ### pnpm workspace
 
 Root `packageManager` pins the pnpm version. Workspace + install settings live in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml). CI uses [`.github/actions/setup-pnpm`](../.github/actions/setup-pnpm/action.yml) (`pnpm install --frozen-lockfile`).

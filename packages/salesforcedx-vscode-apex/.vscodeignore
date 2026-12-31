@@ -9,7 +9,6 @@ src/**
 .circular-deps.json
 .eslintcache
 tsconfig.json
-jest.config.js
 esbuild.config.mjs
 junit*
 node_modules

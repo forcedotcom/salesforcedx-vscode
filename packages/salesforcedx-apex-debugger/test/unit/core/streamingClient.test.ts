@@ -8,17 +8,13 @@
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { Client as FayeClient } from 'faye';
 import { StreamingClient, StreamingClientInfoBuilder } from '../../../src/core/streamingClient';
-import { RequestService } from '../../../src/requestService/requestService';
 
 describe('Debugger streaming client', () => {
   describe('Helpers', () => {
     it('Should set & get replay ID', () => {
-      const requestService = new RequestService();
-      requestService.instanceUrl = 'https://www.salesforce.com';
-      requestService.accessToken = '123';
       const client = new StreamingClient(
         'https://www.salesforce.com',
-        requestService,
+        { accessToken: '123' },
         new StreamingClientInfoBuilder().build()
       );
       client.setReplayId(2);
@@ -35,12 +31,9 @@ describe('Debugger streaming client', () => {
     });
 
     it('Should set headers', () => {
-      const requestService = new RequestService();
-      requestService.instanceUrl = 'https://www.salesforce.com';
-      requestService.accessToken = '123';
       const client = new StreamingClient(
         'https://www.salesforce.com',
-        requestService,
+        { accessToken: '123' },
         new StreamingClientInfoBuilder().build()
       );
 

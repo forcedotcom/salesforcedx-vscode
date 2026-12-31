@@ -22,6 +22,7 @@ import { MetadataOperationNotificationsLayer } from './core/metadataOperationNot
 import { MetadataRetrieveServiceLayer } from './core/metadataRetrieveService.js';
 import { projectLayers } from './core/projectLayers.js';
 import { QueryServiceLayer } from './core/queryService.js';
+import { RecordServiceLayer } from './core/recordService.js';
 import { SourceTrackingServiceLayer } from './core/sourceTrackingService.js';
 import { TemplateServiceLayer } from './core/templateService.js';
 import { TraceFlagServiceLayer } from './core/traceFlagService.js';
@@ -89,6 +90,7 @@ export const catalogProviderLayers = Layer.mergeAll(
   ExtensionsServiceLayer,
   MediaServiceLayer,
   PromptServiceLayer,
+  RecordServiceLayer,
   TemplateServiceLayer,
   TraceFlagServiceLayer,
   terminalPlatformLayer

@@ -7,7 +7,7 @@
 
 import { CommandOutput } from '../cli/commandOutput';
 import { SfCommandBuilder } from '../cli/sfCommandBuilder';
-import { type RequestService } from '../requestService/requestService';
+import { getRequestEnvVars, type RequestConfig } from '../requestService/requestService';
 import { CliCommandExecutor } from './cliCommandExecutor';
 
 export class SessionService {
@@ -17,11 +17,8 @@ export class SessionService {
   private project?: string;
   private sessionId!: string;
   private connected = false;
-  private readonly requestService: RequestService;
 
-  constructor(requestService: RequestService) {
-    this.requestService = requestService;
-  }
+  constructor(private readonly requestConfig: Readonly<RequestConfig>) {}
 
   public withUserFilter(filter?: string): SessionService {
     this.userFilter = filter ?? '';
@@ -69,7 +66,7 @@ export class SessionService {
         .build(),
       {
         cwd: this.project,
-        env: this.requestService.getEnvVars()
+        env: getRequestEnvVars(this.requestConfig)
       }
     ).execute();
 
@@ -103,7 +100,7 @@ export class SessionService {
         .withArg('--use-tooling-api')
         .withJson()
         .build(),
-      { cwd: this.project, env: this.requestService.getEnvVars() }
+      { cwd: this.project, env: getRequestEnvVars(this.requestConfig) }
     ).execute();
     const cmdOutput = new CommandOutput();
     const result = await cmdOutput.getCmdResult(execution);

@@ -62,7 +62,6 @@ export default [
       '**/packages/**/coverage',
       '**/test-workspaces/**',
       '**/*.d.{ts,cts,mts}',
-      '**/jest.integration.config.js',
       '**/.wireit/**',
       '.opencode/**',
       'packages/salesforcedx-vscode-lightning/tern/**',
@@ -751,7 +750,7 @@ export default [
   {
     // Playwright tests run in the test-runner/browser, not the extension host, so the
     // `vscode` module is absent and a runtime import fails. Scoped to playwright-only
-    // dirs (jest/unit tests in the block above legitimately import vscode at runtime).
+    // dirs (unit tests in the block above use a mocked vscode module).
     files: ['packages/salesforcedx**/test/playwright/**/*', 'packages/playwright-vscode-ext/**/*.ts'],
     ignores: ['**/locators.ts'],
     plugins: {
@@ -955,6 +954,7 @@ export default [
       'packages/salesforcedx-vscode-apex-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-log/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-oas/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-vscode-apex-replay-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-apex-testing/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-i18n/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-vscode-lightning/**/*.{js,cjs,mjs,ts,cts,mts}',
@@ -1054,7 +1054,7 @@ export default [
     ],
     rules: {
       'local/no-vscode-show-text-document': 'off',
-      // Tests set/delete/save-restore process.env.ESBUILD_PLATFORM as jest setup/teardown plumbing
+      // Tests set and restore process.env.ESBUILD_PLATFORM during setup and teardown.
       'local/no-inline-esbuild-platform': 'off',
       // Deactivate import-order for tests to allow for mock-before-import
       'effect/no-import-from-barrel-package': ['off'],
