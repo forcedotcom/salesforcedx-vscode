@@ -63,9 +63,7 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@jest/globals": "30.4.1",
     "@salesforce/playwright-vscode-ext": "*",
-    "jest-mock": "30.4.1",
     "memfs": "^4.38.1",
     "svgtofont": "^6.5.2"
   },
