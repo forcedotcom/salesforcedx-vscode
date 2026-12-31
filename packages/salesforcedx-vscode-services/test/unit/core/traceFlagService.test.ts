@@ -9,6 +9,7 @@ import type { Connection } from '@salesforce/core';
 import {
   ConnectionService,
   DebugLevelItemSchema,
+  InactiveOrgOperationError,
   OrgId,
   QueryService,
   TargetOrgRef,
@@ -31,9 +32,12 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'vitest';
+import { RecordServiceLayer } from '../../../src/core/recordService.js';
 import { TraceFlagServiceLayer } from '../../../src/core/traceFlagService.js';
 
 const NOW = Date.parse('2026-11-02T00:00:00.000Z');
+const orgId = OrgId.make('00D000000000001');
+const otherOrgId = OrgId.make('00D000000000002');
 const row = (id = '7tf000000000001', entity: string | null = '005000000000001') => ({
   Id: id,
   LogType: 'DEVELOPER_LOG',
@@ -43,20 +47,22 @@ const row = (id = '7tf000000000001', entity: string | null = '005000000000001') 
   TracedEntityId: entity
 });
 const decodeFlag = Schema.decodeUnknownSync(TraceFlagItemSchema);
-const toolingCreate = vi.fn<(type: string, payload: unknown) => Promise<unknown>>();
-const toolingUpdate = vi.fn<(type: string, payload: { Id: string }) => Promise<unknown>>();
-const toolingDelete = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const requestPost = vi.fn<(path: string, fields: unknown) => Promise<unknown>>();
+const requestPatch = vi.fn<(path: string, fields: unknown) => Promise<unknown>>();
+const requestDelete = vi.fn<(path: string) => Promise<unknown>>();
+const traceFlagPath = '/tooling/sobjects/TraceFlag';
+const debugLevelPath = '/tooling/sobjects/DebugLevel';
 const toolingQuery = vi.fn<(soql: string) => Promise<unknown>>();
 const toolingQueryMore = vi.fn<(url: string) => Promise<unknown>>();
-const connection = {
-  tooling: {
-    create: toolingCreate,
-    update: toolingUpdate,
-    delete: toolingDelete,
-    query: toolingQuery,
-    queryMore: toolingQueryMore
-  }
-} as unknown as Connection;
+const connectionFor = (currentOrgId: DefaultOrgInfo['orgId']) =>
+  ({
+    getAuthInfoFields: () => ({ orgId: currentOrgId }),
+    getApiVersion: () => '64.0',
+    requestPost,
+    requestPatch,
+    requestDelete,
+    tooling: { query: toolingQuery, queryMore: toolingQueryMore }
+  }) as unknown as Connection;
 let rows: unknown[];
 let nameRows: unknown[];
 let debugRows: unknown[];
@@ -77,17 +83,13 @@ beforeEach(() => {
     const records = soql.includes('FROM TraceFlag') ? rows : debugRows;
     return { totalSize: records.length, records, done: true };
   });
-  toolingCreate.mockImplementation(async type => ({
+  requestPost.mockImplementation(async path => ({
     success: true,
-    id: type === 'TraceFlag' ? '7tf000000000002' : '7dl000000000002',
+    id: path === traceFlagPath ? '7tf000000000002' : '7dl000000000002',
     errors: []
   }));
-  toolingUpdate.mockImplementation(async (_type, payload) => ({
-    success: true,
-    id: payload.Id,
-    errors: []
-  }));
-  toolingDelete.mockImplementation(async (_type, id) => ({ success: true, id, errors: [] }));
+  requestPatch.mockResolvedValue(undefined);
+  requestDelete.mockResolvedValue(undefined);
 });
 afterEach(() => vi.restoreAllMocks());
 const query: QueryService['Service']['query'] = (options, recordSchema) => {
@@ -109,20 +111,50 @@ const query: QueryService['Service']['query'] = (options, recordSchema) => {
   );
 };
 const graph = TraceFlagServiceLayer.pipe(
+  Layer.provide(RecordServiceLayer),
   Layer.provideMerge(
     Layer.mergeAll(
-      Layer.mock(ConnectionService, { getConnection: () => Effect.succeed(connection) }),
-      Layer.mock(QueryService, { query }),
-      Layer.effect(
-        TargetOrgRef,
-        Effect.acquireRelease(SubscriptionRef.make<DefaultOrgInfo>({ userId: '005000000000001' }), ref =>
-          PubSub.shutdown(ref.pubsub)
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const ref = yield* TargetOrgRef;
+          return Layer.mock(ConnectionService, {
+            getConnection: () => SubscriptionRef.get(ref).pipe(Effect.map(org => connectionFor(org.orgId))),
+            getConnectionForOrg: expectedOrgId =>
+              SubscriptionRef.get(ref).pipe(
+                Effect.filterOrFail(
+                  org => org.orgId === expectedOrgId,
+                  org =>
+                    new InactiveOrgOperationError({
+                      expectedOrgId,
+                      observedOrgId: org.orgId,
+                      message: 'Target org changed'
+                    })
+                ),
+                Effect.map(org => connectionFor(org.orgId))
+              )
+          });
+        })
+      ),
+      Layer.mock(QueryService, { query })
+    ).pipe(
+      Layer.provideMerge(
+        Layer.effect(
+          TargetOrgRef,
+          Effect.acquireRelease(SubscriptionRef.make<DefaultOrgInfo>({ orgId, userId: '005000000000001' }), ref =>
+            PubSub.shutdown(ref.pubsub)
+          )
         )
       )
     )
   ),
   Layer.provide(Layer.effectDiscard(TestClock.setTime(NOW)))
 );
+
+const makeSwitchTargetOrg = Effect.gen(function* () {
+  const ref = yield* TargetOrgRef;
+  const context = yield* Effect.context();
+  return () => SubscriptionRef.set(ref, { orgId: otherOrgId }).pipe(Effect.runPromiseWith(context));
+});
 
 test.each([null, undefined, '', '   '])('preserves missing/blank start dates and orphaned relationships: %s', start => {
   const result = decodeFlag({ ...row(), StartDate: start, DebugLevelId: null, DebugLevel: null, TracedEntityId: null });
@@ -203,14 +235,13 @@ it.effect('invalidates names for org-ID changes, not alias-only changes, and clo
       const service = yield* TraceFlagService;
       const ref = yield* TargetOrgRef;
       yield* service.getTraceFlags();
-      yield* SubscriptionRef.set(ref, { userId: '005000000000001', alias: 'new alias' });
+      yield* SubscriptionRef.set(ref, { orgId, userId: '005000000000001', alias: 'new alias' });
       yield* Effect.promise(() => setImmediate());
       yield* service.getTraceFlags();
       expect(queries.filter(value => value.soql.includes('FROM User'))).toHaveLength(1);
-      yield* SubscriptionRef.set(ref, { userId: '005000000000001' });
       // Changing to a canonical org identity must invalidate the warmed cache.
       yield* SubscriptionRef.set(ref, {
-        orgId: Schema.decodeUnknownSync(OrgId)('00D000000000001'),
+        orgId: otherOrgId,
         userId: '005000000000001'
       });
       yield* Effect.promise(() => setImmediate());
@@ -279,8 +310,8 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
     Effect.gen(function* () {
       const service = yield* TraceFlagService;
       expect(yield* service.getOrCreateDebugLevel()).toBe('7dl000000000002');
-      expect(toolingCreate).toHaveBeenCalledWith(
-        'DebugLevel',
+      expect(requestPost).toHaveBeenCalledWith(
+        debugLevelPath,
         expect.objectContaining({
           DeveloperName: 'ReplayDebuggerLevels',
           MasterLabel: 'ReplayDebuggerLevels',
@@ -291,7 +322,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       );
       debugRows = [{ Id: '7dl000000000001' }];
       expect(yield* service.getOrCreateDebugLevel()).toBe('7dl000000000001');
-      expect(toolingCreate).toHaveBeenCalledTimes(1);
+      expect(requestPost).toHaveBeenCalledTimes(1);
     })
   );
   effectTest.effect('preserves create duration/log type and updates DebugLevel before TraceFlag', ({ expect }) =>
@@ -300,7 +331,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       expect(
         yield* service.createTraceFlag('01p000000000001', '7dl000000000001', Duration.hours(1), 'CLASS_TRACING')
       ).toBe('7tf000000000002');
-      expect(toolingCreate).toHaveBeenCalledWith('TraceFlag', {
+      expect(requestPost).toHaveBeenCalledWith(traceFlagPath, {
         TracedEntityId: '01p000000000001',
         DebugLevelId: '7dl000000000001',
         LogType: 'CLASS_TRACING',
@@ -311,12 +342,11 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
         debugLevelId: '7dl000000000001',
         expirationDate: new Date(NOW + 1000)
       });
-      expect(toolingUpdate.mock.calls).toEqual([
-        ['DebugLevel', { Id: '7dl000000000001', ApexCode: 'FINEST', Visualforce: 'FINER' }],
+      expect(requestPatch.mock.calls).toEqual([
+        [`${debugLevelPath}/7dl000000000001`, { ApexCode: 'FINEST', Visualforce: 'FINER' }],
         [
-          'TraceFlag',
+          `${traceFlagPath}/7tf000000000001`,
           {
-            Id: '7tf000000000001',
             StartDate: new Date(NOW).toISOString(),
             ExpirationDate: new Date(NOW + 1000).toISOString()
           }
@@ -351,12 +381,12 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
           created: state === 'none' || state === 'expired',
           traceFlagId: state === 'none' || state === 'expired' ? '7tf000000000002' : row().Id
         });
-        expect(toolingCreate).toHaveBeenCalledTimes(state === 'none' || state === 'expired' ? 1 : 0);
-        expect(toolingDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
-        expect(toolingUpdate).toHaveBeenCalledTimes(state === 'extend' || state === 'change-level' ? 1 : 0);
+        expect(requestPost).toHaveBeenCalledTimes(state === 'none' || state === 'expired' ? 1 : 0);
+        expect(requestDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
+        expect(requestPatch).toHaveBeenCalledTimes(state === 'extend' || state === 'change-level' ? 1 : 0);
         if (state === 'none' || state === 'expired')
-          expect(toolingCreate).toHaveBeenCalledWith(
-            'TraceFlag',
+          expect(requestPost).toHaveBeenCalledWith(
+            traceFlagPath,
             expect.objectContaining({
               TracedEntityId: '005000000000001',
               DebugLevelId: '7dl000000000001',
@@ -364,15 +394,16 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
               ExpirationDate: new Date(NOW + 1_800_000).toISOString()
             })
           );
-        if (state === 'expired') expect(toolingDelete).toHaveBeenCalledWith('TraceFlag', row().Id);
+        if (state === 'expired') expect(requestDelete).toHaveBeenCalledWith(`${traceFlagPath}/${row().Id}`);
         if (state === 'extend')
-          expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', {
-            Id: row().Id,
+          expect(requestPatch).toHaveBeenCalledWith(`${traceFlagPath}/${row().Id}`, {
             StartDate: new Date(NOW).toISOString(),
             ExpirationDate: new Date(NOW + 1_800_000).toISOString()
           });
         if (state === 'change-level')
-          expect(toolingUpdate).toHaveBeenCalledWith('TraceFlag', { Id: row().Id, DebugLevelId: '7dl000000000001' });
+          expect(requestPatch).toHaveBeenCalledWith(`${traceFlagPath}/${row().Id}`, {
+            DebugLevelId: '7dl000000000001'
+          });
       })
   );
   effectTest.effect(
@@ -383,16 +414,17 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
         const service = yield* TraceFlagService;
         yield* service.deleteTraceFlag('7tf000000000001');
         const cause = new Error('delete failed');
-        toolingDelete.mockRejectedValueOnce(cause);
+        requestDelete.mockRejectedValueOnce(cause);
         expect(yield* service.deleteTraceFlag('7tf000000000001').pipe(Effect.flip)).toMatchObject({
           _tag: 'TraceFlagUpdateError',
           message: 'Failed to delete trace flag: delete failed',
-          cause: { _tag: 'ApexOperationError', cause: cause.message }
+          cause: { _tag: 'RecordRequestError', cause }
         });
-        toolingCreate.mockResolvedValueOnce({ success: false, errors: [{ message: 'create rejected' }] });
+        requestPost.mockResolvedValueOnce({ success: false, errors: [{ message: 'create rejected' }] });
         expect(yield* service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip)).toMatchObject({
           _tag: 'TraceFlagCreateError',
-          message: 'Failed to create trace flag: Tooling createTraceFlag returned errors: [object Object]'
+          message: 'Failed to create trace flag: create rejected',
+          cause: { _tag: 'RecordRejectedError' }
         });
       })
   );
@@ -434,14 +466,14 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
         _tag: 'TraceFlagNotFoundError'
       });
       const cause = { code: 'DENIED' };
-      toolingCreate.mockRejectedValueOnce(cause);
+      requestPost.mockRejectedValueOnce(cause);
       const failure = yield* service.createTraceFlag('005000000000001', '7dl000000000001').pipe(Effect.flip);
       expect(failure).toMatchObject({
         _tag: 'TraceFlagCreateError',
         message: 'Failed to create trace flag: [object Object]'
       });
       if (failure._tag === 'TraceFlagCreateError')
-        expect(failure.cause).toMatchObject({ _tag: 'ApexOperationError', cause: '[object Object]' });
+        expect(failure.cause).toMatchObject({ _tag: 'RecordRequestError', cause });
     })
   );
 
@@ -449,8 +481,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
     Effect.gen(function* () {
       const started = Promise.withResolvers<void>();
       const release = Promise.withResolvers<unknown>();
-      const response = { success: true, id: '7dl000000000001', errors: [] };
-      toolingUpdate.mockImplementationOnce(() => {
+      requestPatch.mockImplementationOnce(() => {
         started.resolve();
         return release.promise;
       });
@@ -458,14 +489,14 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       const updating = yield* service
         .updateTraceFlag('7tf000000000001', { debugLevelId: '7dl000000000001' })
         .pipe(Effect.forkScoped);
-      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve(response)));
+      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve(undefined)));
       yield* Effect.promise(() => started.promise);
       yield* TestClock.adjust(Duration.seconds(10));
-      release.resolve(response);
+      release.resolve(undefined);
       yield* Fiber.join(updating);
-      expect(toolingUpdate.mock.calls[1]).toEqual([
-        'TraceFlag',
-        { Id: '7tf000000000001', StartDate: new Date(NOW + 10_000).toISOString() }
+      expect(requestPatch.mock.calls[1]).toEqual([
+        `${traceFlagPath}/7tf000000000001`,
+        { StartDate: new Date(NOW + 10_000).toISOString() }
       ]);
     })
   );
@@ -475,7 +506,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
     { entityId: '005000000000001', logType: 'USER_DEBUG' },
     { entityId: '01p000000000001', logType: 'CLASS_TRACING' },
     { entityId: '01q000000000001', logType: 'CLASS_TRACING' }
-  ] as const)('creates and finds a $logType flag for $entityId through Apex', ({ entityId, logType }, { expect }) =>
+  ] as const)('creates and finds a $logType flag for $entityId', ({ entityId, logType }, { expect }) =>
     Effect.gen(function* () {
       rows = [row()];
       const service = yield* TraceFlagService;
@@ -486,8 +517,8 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
         id: row().Id,
         logType
       });
-      expect(toolingCreate).toHaveBeenCalledWith(
-        'TraceFlag',
+      expect(requestPost).toHaveBeenCalledWith(
+        traceFlagPath,
         expect.objectContaining({
           TracedEntityId: entityId,
           LogType: logType,
@@ -532,7 +563,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       const service = yield* TraceFlagService;
       yield* service.createDebugLevel(payload);
       const levels = yield* service.getDebugLevels();
-      expect(toolingCreate).toHaveBeenCalledWith('DebugLevel', payload);
+      expect(requestPost).toHaveBeenCalledWith(debugLevelPath, payload);
       expect(toolingQueryMore).toHaveBeenCalledWith('/debug-levels/next');
       expect(levels).toHaveLength(2);
       expect(levels[0]).toEqual({
@@ -571,17 +602,17 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
   )('maps $operation $failure writes to $tag without publication', ({ operation, tag, failure }, { expect }) =>
     Effect.gen(function* () {
       if (failure === 'rejection') {
-        toolingCreate.mockRejectedValue(new Error('write rejected'));
-        toolingUpdate.mockRejectedValue(new Error('write rejected'));
-        toolingDelete.mockRejectedValue(new Error('write rejected'));
+        requestPost.mockRejectedValue(new Error('write rejected'));
+        requestPatch.mockRejectedValue(new Error('write rejected'));
+        requestDelete.mockRejectedValue(new Error('write rejected'));
       } else {
         const response =
           failure === 'unsuccessful'
             ? { success: false, errors: [{ message: 'write rejected' }] }
             : { success: true, errors: [] };
-        toolingCreate.mockResolvedValue(response);
-        toolingUpdate.mockResolvedValue(response);
-        toolingDelete.mockResolvedValue(response);
+        requestPost.mockResolvedValue(response);
+        requestPatch.mockResolvedValue(response);
+        requestDelete.mockResolvedValue(response);
       }
       const service = yield* TraceFlagService;
       const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
@@ -609,13 +640,13 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       };
       const error = yield* Effect.all([writes[operation]]).pipe(Effect.flip);
       expect(error._tag).toBe(tag);
-      expect(error.message).toContain(
-        {
-          rejection: 'write rejected',
-          unsuccessful: 'returned errors',
-          malformed: 'Invalid Tooling mutation response'
-        }[failure]
-      );
+      expect(error).toMatchObject({
+        cause: {
+          _tag: { rejection: 'RecordRequestError', unsuccessful: 'RecordRejectedError', malformed: 'SchemaError' }[
+            failure
+          ]
+        }
+      });
       expect(yield* PubSub.takeUpTo(subscription, 1)).toEqual([]);
     })
   );
@@ -627,7 +658,7 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
         done: true,
         records: [{ ...row(), ExpirationDate: new Date(NOW - 1).toISOString() }]
       });
-      toolingCreate.mockRejectedValueOnce(new Error('create rejected'));
+      requestPost.mockRejectedValueOnce(new Error('create rejected'));
       const service = yield* TraceFlagService;
       const subscription = yield* PubSub.subscribe(service.traceFlagsChanged);
       const error = yield* service
@@ -655,9 +686,95 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
               ];
         const service = yield* TraceFlagService;
         expect(yield* service.cleanupExpired()).toBe(state === 'expired');
-        expect(toolingDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
-        if (state === 'expired') expect(toolingDelete).toHaveBeenCalledWith('TraceFlag', row().Id);
+        expect(requestDelete).toHaveBeenCalledTimes(state === 'expired' ? 1 : 0);
+        if (state === 'expired') expect(requestDelete).toHaveBeenCalledWith(`${traceFlagPath}/${row().Id}`);
       })
+  );
+
+  effectTest.effect.each(['getOrCreateDebugLevel', 'ensureTraceFlag', 'cleanupExpired'] as const)(
+    'rejects %s when the target org changes after lookup',
+    (operation, { expect }) =>
+      Effect.gen(function* () {
+        const switchTargetOrg = yield* makeSwitchTargetOrg;
+        const service = yield* TraceFlagService;
+        const expired = [{ ...row(), ExpirationDate: new Date(NOW - 1).toISOString() }];
+        toolingQuery.mockImplementationOnce(async () => {
+          await switchTargetOrg();
+          const records = operation === 'getOrCreateDebugLevel' ? [] : expired;
+          return { totalSize: records.length, done: true, records };
+        });
+        const writes = {
+          getOrCreateDebugLevel: service.getOrCreateDebugLevel(),
+          ensureTraceFlag: service.ensureTraceFlag(
+            '005000000000001',
+            Duration.minutes(30),
+            'DEVELOPER_LOG',
+            '7dl000000000001'
+          ),
+          cleanupExpired: service.cleanupExpired()
+        };
+        expect(yield* Effect.all([writes[operation]]).pipe(Effect.flip)).toMatchObject({
+          _tag: operation === 'getOrCreateDebugLevel' ? 'DebugLevelCreateError' : 'TraceFlagUpdateError',
+          cause: { _tag: 'InactiveOrgOperationError', expectedOrgId: orgId, observedOrgId: otherOrgId }
+        });
+        expect(requestPost).not.toHaveBeenCalled();
+        expect(requestPatch).not.toHaveBeenCalled();
+        expect(requestDelete).not.toHaveBeenCalled();
+      })
+  );
+
+  effectTest.effect(
+    'does not create a replacement in a newly selected org after deleting the expired flag',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        rows = [{ ...row(), ExpirationDate: new Date(NOW - 1).toISOString() }];
+        requestDelete.mockImplementationOnce(yield* makeSwitchTargetOrg);
+        const service = yield* TraceFlagService;
+        expect(
+          yield* service
+            .ensureTraceFlag('005000000000001', Duration.minutes(30), 'DEVELOPER_LOG', '7dl000000000001')
+            .pipe(Effect.flip)
+        ).toMatchObject({
+          _tag: 'TraceFlagCreateError',
+          cause: { _tag: 'InactiveOrgOperationError', expectedOrgId: orgId, observedOrgId: otherOrgId }
+        });
+        expect(requestDelete).toHaveBeenCalledExactlyOnceWith(`${traceFlagPath}/${row().Id}`);
+        expect(requestPost).not.toHaveBeenCalled();
+      })
+  );
+
+  effectTest.effect('keeps the org from the replay debug-level lookup when ensuring a flag', ({ expect }) =>
+    Effect.gen(function* () {
+      debugRows = [{ Id: '7dl000000000001' }];
+      const switchTargetOrg = yield* makeSwitchTargetOrg;
+      toolingQuery.mockImplementationOnce(async () => {
+        await switchTargetOrg();
+        return { totalSize: 1, done: true, records: debugRows };
+      });
+      const service = yield* TraceFlagService;
+      expect(yield* service.ensureTraceFlag('005000000000001').pipe(Effect.flip)).toMatchObject({
+        _tag: 'TraceFlagCreateError',
+        cause: { _tag: 'InactiveOrgOperationError', expectedOrgId: orgId, observedOrgId: otherOrgId }
+      });
+      expect(requestPost).not.toHaveBeenCalled();
+    })
+  );
+
+  effectTest.effect('does not patch the trace flag after switching orgs during the debug-level patch', ({ expect }) =>
+    Effect.gen(function* () {
+      requestPatch.mockImplementationOnce(yield* makeSwitchTargetOrg);
+      const service = yield* TraceFlagService;
+      expect(
+        yield* service.updateTraceFlag(row().Id, { debugLevelId: row().DebugLevelId }).pipe(Effect.flip)
+      ).toMatchObject({
+        _tag: 'TraceFlagUpdateError',
+        cause: { _tag: 'InactiveOrgOperationError', expectedOrgId: orgId, observedOrgId: otherOrgId }
+      });
+      expect(requestPatch).toHaveBeenCalledExactlyOnceWith(`${debugLevelPath}/${row().DebugLevelId}`, {
+        ApexCode: 'FINEST',
+        Visualforce: 'FINER'
+      });
+    })
   );
 
   effectTest.effect('interrupts a cancelled ensure query without starting a write', ({ expect }) =>
@@ -676,9 +793,9 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
       yield* Effect.promise(() => started.promise);
       yield* Fiber.interrupt(running);
       expect(Exit.hasInterrupts(yield* Fiber.await(running))).toBe(true);
-      expect(toolingCreate).not.toHaveBeenCalled();
-      expect(toolingUpdate).not.toHaveBeenCalled();
-      expect(toolingDelete).not.toHaveBeenCalled();
+      expect(requestPost).not.toHaveBeenCalled();
+      expect(requestPatch).not.toHaveBeenCalled();
+      expect(requestDelete).not.toHaveBeenCalled();
     })
   );
 });
@@ -688,8 +805,7 @@ it.effect('settles a native write before returning caller cancellation without r
     const { exit, traceFlagsChanged } = yield* Effect.gen(function* () {
       const started = Promise.withResolvers<void>();
       const release = Promise.withResolvers<unknown>();
-      const response = { success: true, id: '7tf000000000001', errors: [] };
-      toolingUpdate.mockImplementationOnce(() => {
+      requestPatch.mockImplementationOnce(() => {
         started.resolve();
         return release.promise;
       });
@@ -697,12 +813,12 @@ it.effect('settles a native write before returning caller cancellation without r
       const running = yield* service
         .changeTraceFlagDebugLevel('7tf000000000001', '7dl000000000001')
         .pipe(Effect.forkScoped);
-      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve(response)));
+      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve(undefined)));
       yield* Effect.promise(() => started.promise);
       yield* Fiber.interrupt(running).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Effect.promise(() => setImmediate());
-      expect(toolingDelete).not.toHaveBeenCalled();
-      release.resolve(response);
+      expect(requestDelete).not.toHaveBeenCalled();
+      release.resolve(undefined);
       return { exit: yield* Fiber.await(running), traceFlagsChanged: service.traceFlagsChanged };
     }).pipe(Effect.scoped, Effect.provide(graph));
     expect(Exit.hasInterrupts(exit)).toBe(true);

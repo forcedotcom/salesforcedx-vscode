@@ -7,7 +7,14 @@
 import type { Connection } from '@salesforce/core';
 import type { SObjectSaveResult } from '@salesforce/effect-schemas/api/sObject';
 import { SalesforceId } from '@salesforce/effect-schemas/branded';
-import { ConnectionService, NoTargetOrgConfiguredError, RecordService } from '@salesforce/vscode-services/v2';
+import {
+  ConnectionService,
+  InactiveOrgOperationError,
+  NoTargetOrgConfiguredError,
+  OrgId,
+  RecordService,
+  type RecordError
+} from '@salesforce/vscode-services/v2';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -122,6 +129,37 @@ it('propagates the missing default org failure without making a request', async 
   expect(failure).toBe(missing);
   expect(getConnection).toHaveBeenCalledExactlyOnceWith();
   expect(requestGet).not.toHaveBeenCalled();
+});
+
+it('adds the inactive-org error channel only for org-bound calls', async () => {
+  const orgId = OrgId.make('00D000000000001');
+  const inactive = new InactiveOrgOperationError({ expectedOrgId: orgId, message: 'Target org changed' });
+  const layer = RecordServiceLayer.pipe(
+    Layer.provide(Layer.mock(ConnectionService, { getConnectionForOrg: () => Effect.fail(inactive) }))
+  );
+  const failures = await Effect.runPromise(
+    RecordService.use(service => {
+      const unbound = [
+        service.create({ ...account, fields: {} }),
+        service.retrieve({ ...account, schema: Account }),
+        service.update({ ...account, fields: {} }),
+        service.destroy(account)
+      ] as const;
+      expectTypeOf(Effect.all(unbound)).toExtend<
+        Effect.Effect<unknown, Exclude<RecordError, InactiveOrgOperationError>>
+      >();
+      const target = { ...account, orgId };
+      const bound = [
+        service.create({ ...target, fields: {} }).pipe(Effect.flip),
+        service.retrieve({ ...target, schema: Account }).pipe(Effect.flip),
+        service.update({ ...target, fields: {} }).pipe(Effect.flip),
+        service.destroy(target).pipe(Effect.flip)
+      ] as const;
+      expectTypeOf<Effect.Success<(typeof bound)[number]>>().toEqualTypeOf<RecordError | InactiveOrgOperationError>();
+      return Effect.all(bound);
+    }).pipe(Effect.provide(layer))
+  );
+  expect(failures).toEqual([inactive, inactive, inactive, inactive]);
 });
 
 it('preserves jsforce REST rejection codes and field details', async () => {

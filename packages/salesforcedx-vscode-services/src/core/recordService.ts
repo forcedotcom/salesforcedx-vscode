@@ -13,7 +13,9 @@ import {
   RecordRequestError,
   RecordService,
   type Fields,
+  type OrgId,
   type RecordById,
+  type RecordError,
   type RecordTarget
 } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
@@ -24,7 +26,11 @@ import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { unknownToErrorCause } from './shared.js';
 
-const recordPath = ({ sObject, tooling, recordId }: RecordTarget & Partial<Pick<RecordById, 'recordId'>>): string => {
+const recordPath = ({
+  sObject,
+  tooling,
+  recordId
+}: RecordTarget<OrgId> & Partial<Pick<RecordById, 'recordId'>>): string => {
   const path = `${tooling === true ? '/tooling' : ''}/sobjects/${encodeURIComponent(sObject)}`;
   return isUndefined(recordId) ? path : `${path}/${encodeURIComponent(recordId)}`;
 };
@@ -75,34 +81,49 @@ export const RecordServiceLayer = Layer.effect(
   RecordService,
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
-    const request = (send: (connection: Connection) => PromiseLike<unknown>) =>
-      connections
-        .getConnection()
-        .pipe(
-          Effect.flatMap(connection => Effect.tryPromise({ try: async () => send(connection), catch: requestError }))
-        );
+    function request<Org extends OrgId | undefined>(
+      options: RecordTarget<Org>,
+      operation: 'read' | 'write',
+      send: (connection: Connection) => PromiseLike<unknown>
+    ): Effect.Effect<unknown, RecordError<Org>>;
+    // eslint-disable-next-line prefer-arrow/prefer-arrow-functions -- Arrow functions cannot declare overloads.
+    function request(
+      { orgId }: RecordTarget<OrgId>,
+      operation: 'read' | 'write',
+      send: (connection: Connection) => PromiseLike<unknown>
+    ) {
+      return (isUndefined(orgId) ? connections.getConnection() : connections.getConnectionForOrg(orgId)).pipe(
+        Effect.flatMap(connection => {
+          const response = Effect.tryPromise({ try: async () => send(connection), catch: requestError });
+          // Once sent, a write cannot be cancelled. Wait for it to settle before releasing the caller.
+          return operation === 'write' ? response.pipe(Effect.uninterruptible) : response;
+        })
+      );
+    }
 
     return RecordService.of({
-      create: Effect.fn('RecordService.create')((options: RecordTarget & { readonly fields: Fields }) =>
-        request(connection => connection.requestPost(recordPath(options), options.fields)).pipe(
-          Effect.flatMap(rejectFailedSave),
-          Effect.flatMap(Schema.decodeUnknownEffect(SObjectSaveResult))
-        )
+      create: Effect.fn('RecordService.create')(
+        <Org extends OrgId | undefined>(options: RecordTarget<Org> & { readonly fields: Fields }) =>
+          request(options, 'write', connection => connection.requestPost(recordPath(options), options.fields)).pipe(
+            Effect.flatMap(rejectFailedSave),
+            Effect.flatMap(Schema.decodeUnknownEffect(SObjectSaveResult))
+          )
       ),
       retrieve: Effect.fn('RecordService.retrieve')(
-        <S extends Schema.Top>(options: RecordById & { readonly schema: S }) =>
-          request(connection => connection.requestGet(recordPath(options))).pipe(
+        <S extends Schema.Top, Org extends OrgId | undefined>(options: RecordById<Org> & { readonly schema: S }) =>
+          request(options, 'read', connection => connection.requestGet(recordPath(options))).pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(options.schema))
           )
       ),
-      update: Effect.fn('RecordService.update')((options: RecordById & { readonly fields: Fields }) =>
-        request(connection => connection.requestPatch(recordPath(options), options.fields)).pipe(
-          Effect.flatMap(rejectFailedSave),
-          normalizeNoContent(options.recordId)
-        )
+      update: Effect.fn('RecordService.update')(
+        <Org extends OrgId | undefined>(options: RecordById<Org> & { readonly fields: Fields }) =>
+          request(options, 'write', connection => connection.requestPatch(recordPath(options), options.fields)).pipe(
+            Effect.flatMap(rejectFailedSave),
+            normalizeNoContent(options.recordId)
+          )
       ),
-      destroy: Effect.fn('RecordService.destroy')((options: RecordById) =>
-        request(connection => connection.requestDelete(recordPath(options))).pipe(
+      destroy: Effect.fn('RecordService.destroy')(<Org extends OrgId | undefined>(options: RecordById<Org>) =>
+        request(options, 'write', connection => connection.requestDelete(recordPath(options))).pipe(
           Effect.flatMap(rejectFailedSave),
           normalizeNoContent(options.recordId)
         )

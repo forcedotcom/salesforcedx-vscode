@@ -5,9 +5,12 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import * as apex from '@salesforce/apex-node/effect';
+import type { Connection } from '@salesforce/core';
 import {
   ConnectionService,
+  NoTargetOrgConfiguredError,
   QueryService,
+  RecordService,
   TargetOrgRef,
   TraceFlagService,
   DebugLevelCreateError,
@@ -18,9 +21,14 @@ import {
   UserIdNotFoundError,
   DebugLevelItemSchema,
   TraceFlagItemSchema,
+  orgIdFromConnection,
   type CreateDebugLevelPayload,
+  type DefaultOrgInfo,
+  type OrgId,
+  type RecordError,
   type TraceFlagItem,
-  type TraceFlagLogType
+  type TraceFlagLogType,
+  type TraceFlagWriteError
 } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as Cache from 'effect/Cache';
@@ -40,6 +48,31 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 const REPLAY_DEBUGGER_LEVELS = 'ReplayDebuggerLevels';
+const replayDebugLevel = {
+  DeveloperName: REPLAY_DEBUGGER_LEVELS,
+  MasterLabel: REPLAY_DEBUGGER_LEVELS,
+  ApexCode: 'FINEST',
+  Visualforce: 'FINER',
+  ApexProfiling: 'NONE',
+  Callout: 'NONE',
+  Database: 'NONE',
+  Nba: 'NONE',
+  System: 'NONE',
+  Validation: 'NONE',
+  Wave: 'NONE',
+  Workflow: 'NONE'
+} satisfies CreateDebugLevelPayload;
+const toolingTraceFlag = { sObject: 'TraceFlag', tooling: true };
+const toolingDebugLevel = { sObject: 'DebugLevel', tooling: true };
+const missingOrg = () => new NoTargetOrgConfiguredError({ message: 'No target org configured' });
+const getOrCreateDebugLevelError = (cause: { readonly message: string }) =>
+  new DebugLevelCreateError({ message: `Failed to get or create debug level: ${cause.message}`, cause });
+const recordWriteErrorTags = ['RecordRequestError', 'RecordRejectedError', 'SchemaError'] as const;
+const orgBoundRecordWriteErrorTags = [...recordWriteErrorTags, 'InactiveOrgOperationError'] as const;
+const failToCreateTraceFlag = (cause: { readonly message: string }) =>
+  Effect.fail(new TraceFlagCreateError({ message: `Failed to create trace flag: ${cause.message}`, cause }));
+const failToUpdateTraceFlag = (operation: string) => (cause: { readonly message: string }) =>
+  Effect.fail(new TraceFlagUpdateError({ message: `Failed to ${operation}: ${cause.message}`, cause }));
 const IdName = Schema.Struct({ Id: Schema.String, Name: Schema.String });
 const decodeTraceFlagId = Schema.decodeUnknownEffect(apex.TraceFlagId);
 const decodeDebugLevelId = Schema.decodeUnknownEffect(apex.DebugLevelId);
@@ -57,7 +90,16 @@ export const TraceFlagServiceLayer = Layer.effect(
   Effect.gen(function* () {
     const connections = yield* ConnectionService;
     const query = yield* QueryService;
+    const recordService = yield* RecordService;
     const orgRef = yield* TargetOrgRef;
+    const captureOrg = Effect.fn('TraceFlagService.captureOrg')(function* () {
+      const connection = yield* connections.getConnection();
+      const orgId = yield* Option.match(orgIdFromConnection(connection), {
+        onNone: () => Effect.fail(missingOrg()),
+        onSome: Effect.succeed
+      });
+      return { connection, orgId };
+    });
     const traceFlagsChanged = yield* Effect.acquireRelease(PubSub.sliding<TraceFlagItem[]>(1), PubSub.shutdown);
     const names = yield* Cache.make<string, string>({
       capacity: 1000,
@@ -140,9 +182,10 @@ export const TraceFlagServiceLayer = Layer.effect(
       );
     const getTraceFlagForUser = Effect.fn('TraceFlagService.getTraceFlagForUser')(function* (
       userId: string,
-      logType: TraceFlagLogType = 'DEVELOPER_LOG'
+      logType: TraceFlagLogType = 'DEVELOPER_LOG',
+      orgId?: OrgId
     ) {
-      const record = yield* connections.getConnection().pipe(
+      const record = yield* (orgId ? connections.getConnectionForOrg(orgId) : connections.getConnection()).pipe(
         Effect.flatMap(connection =>
           decodeTraceFlagEntityId(userId).pipe(
             Effect.flatMap(id => apex.getTraceFlagForEntity(connection, id, logType))
@@ -156,66 +199,69 @@ export const TraceFlagServiceLayer = Layer.effect(
           decodeOrFail(TraceFlagItemSchema, 'trace flag')({ ...row, LogType: logType }).pipe(Effect.map(Option.some))
       });
     });
+    const createDebugLevelRecord = (connection: Connection, orgId: OrgId, payload: CreateDebugLevelPayload) =>
+      recordService
+        .create({ ...toolingDebugLevel, orgId, fields: apex.debugLevelCreateFields(connection, payload) })
+        .pipe(Effect.flatMap(({ id }) => decodeDebugLevelId(id)));
     const createDebugLevel = Effect.fn('TraceFlagService.createDebugLevel')(function* (
       payload: CreateDebugLevelPayload
     ) {
-      const connection = yield* connections.getConnection();
-      return yield* apex.createDebugLevel(connection, payload).pipe(
-        Effect.mapError(
-          error =>
-            new DebugLevelCreateError({
-              message: `Failed to create debug level: ${error.message}`,
-              cause: error
-            })
+      const { connection, orgId } = yield* captureOrg();
+      return yield* createDebugLevelRecord(connection, orgId, payload).pipe(
+        Effect.catchTag(orgBoundRecordWriteErrorTags, cause =>
+          Effect.fail(new DebugLevelCreateError({ message: `Failed to create debug level: ${cause.message}`, cause }))
         )
       );
     });
-    const getOrCreateDebugLevel = Effect.fn('TraceFlagService.getOrCreateDebugLevel')(function* () {
-      return yield* connections.getConnection().pipe(
-        Effect.flatMap(connection =>
-          apex.getOrCreateDebugLevel(connection, {
-            DeveloperName: REPLAY_DEBUGGER_LEVELS,
-            MasterLabel: REPLAY_DEBUGGER_LEVELS,
-            ApexCode: 'FINEST',
-            Visualforce: 'FINER',
-            ApexProfiling: 'NONE',
-            Callout: 'NONE',
-            Database: 'NONE',
-            Nba: 'NONE',
-            System: 'NONE',
-            Validation: 'NONE',
-            Wave: 'NONE',
-            Workflow: 'NONE'
+    const getOrCreateReplayDebugLevel = (connection: Connection, orgId: OrgId) =>
+      apex.findDebugLevel(connection, REPLAY_DEBUGGER_LEVELS).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => createDebugLevelRecord(connection, orgId, replayDebugLevel),
+            onSome: Effect.succeed
           })
-        ),
-        Effect.mapError(
-          error =>
-            new DebugLevelCreateError({
-              message: `Failed to get or create debug level: ${error.message}`,
-              cause: error
-            })
         )
       );
-    });
+    const getOrCreateDebugLevel = Effect.fn('TraceFlagService.getOrCreateDebugLevel')(() =>
+      captureOrg().pipe(
+        Effect.flatMap(({ connection, orgId }) => getOrCreateReplayDebugLevel(connection, orgId)),
+        Effect.mapError(getOrCreateDebugLevelError)
+      )
+    );
+    const createTraceFlagRecord = (
+      userId: typeof apex.TraceFlagEntityId.Type,
+      debugLevelId: typeof apex.DebugLevelId.Type,
+      duration: Duration.Input,
+      logType: TraceFlagLogType,
+      orgId?: OrgId
+    ) =>
+      apex.traceFlagCreateFields(userId, debugLevelId, duration, logType).pipe(
+        Effect.flatMap(fields => recordService.create({ ...toolingTraceFlag, orgId, fields })),
+        Effect.flatMap(({ id }) => decodeTraceFlagId(id))
+      );
+    const updateTraceFlagRecord = (recordId: typeof apex.TraceFlagId.Type, orgId: OrgId, expirationDate?: Date) =>
+      apex
+        .traceFlagUpdateFields({ expirationDate })
+        .pipe(Effect.flatMap(fields => recordService.update({ ...toolingTraceFlag, orgId, recordId, fields })));
+    const deleteTraceFlagRecord = (recordId: typeof apex.TraceFlagId.Type, orgId?: OrgId) =>
+      recordService.destroy({ ...toolingTraceFlag, orgId, recordId });
+    const changeTraceFlagDebugLevelRecord = (
+      recordId: typeof apex.TraceFlagId.Type,
+      debugLevelId: typeof apex.DebugLevelId.Type,
+      orgId?: OrgId
+    ) => recordService.update({ ...toolingTraceFlag, orgId, recordId, fields: { DebugLevelId: debugLevelId } });
     const createTraceFlag = Effect.fn('TraceFlagService.createTraceFlag')(function* (
       userId: string,
       debugLevelId: string,
       duration: Duration.Input = Duration.minutes(30),
       logType: TraceFlagLogType = 'DEVELOPER_LOG'
     ) {
-      const connection = yield* connections.getConnection();
       const traceFlagId = yield* Effect.all({
         userId: decodeTraceFlagEntityId(userId),
         debugLevelId: decodeDebugLevelId(debugLevelId)
       }).pipe(
-        Effect.flatMap(ids => apex.createTraceFlag(connection, ids.userId, ids.debugLevelId, duration, logType)),
-        Effect.mapError(
-          error =>
-            new TraceFlagCreateError({
-              message: `Failed to create trace flag: ${error.message}`,
-              cause: error
-            })
-        )
+        Effect.flatMap(ids => createTraceFlagRecord(ids.userId, ids.debugLevelId, duration, logType)),
+        Effect.catchTag(orgBoundRecordWriteErrorTags, failToCreateTraceFlag)
       );
       yield* refreshFlags();
       return traceFlagId;
@@ -224,49 +270,30 @@ export const TraceFlagServiceLayer = Layer.effect(
       id: string,
       options?: { readonly debugLevelId?: string; readonly expirationDate?: Date }
     ) {
-      const connection = yield* connections.getConnection();
+      const { orgId } = yield* captureOrg();
       const debugLevelId = options?.debugLevelId;
       if (debugLevelId)
         yield* decodeDebugLevelId(debugLevelId).pipe(
-          Effect.flatMap(levelId =>
-            apex.updateDebugLevel(connection, levelId, {
-              ApexCode: 'FINEST',
-              Visualforce: 'FINER'
+          Effect.flatMap(recordId =>
+            recordService.update({
+              ...toolingDebugLevel,
+              orgId,
+              recordId,
+              fields: { ApexCode: 'FINEST', Visualforce: 'FINER' }
             })
           ),
-          Effect.mapError(
-            error =>
-              new TraceFlagUpdateError({
-                message: `Failed to update debug level: ${error.message}`,
-                cause: error
-              })
-          )
+          Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('update debug level'))
         );
       yield* decodeTraceFlagId(id).pipe(
-        Effect.flatMap(traceFlagId =>
-          apex.updateTraceFlag(connection, traceFlagId, { expirationDate: options?.expirationDate })
-        ),
-        Effect.mapError(
-          error =>
-            new TraceFlagUpdateError({
-              message: `Failed to update trace flag: ${error.message}`,
-              cause: error
-            })
-        )
+        Effect.flatMap(recordId => updateTraceFlagRecord(recordId, orgId, options?.expirationDate)),
+        Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('update trace flag'))
       );
       yield* refreshFlags();
     });
-    const deleteTraceFlag = Effect.fn('TraceFlagService.deleteTraceFlag')(function* (id: string) {
-      const connection = yield* connections.getConnection();
+    const deleteTraceFlag = Effect.fn('TraceFlagService.deleteTraceFlag')(function* (id: string, orgId?: OrgId) {
       yield* decodeTraceFlagId(id).pipe(
-        Effect.flatMap(traceFlagId => apex.deleteTraceFlag(connection, traceFlagId)),
-        Effect.mapError(
-          error =>
-            new TraceFlagUpdateError({
-              message: `Failed to delete trace flag: ${error.message}`,
-              cause: error
-            })
-        )
+        Effect.flatMap(recordId => deleteTraceFlagRecord(recordId, orgId)),
+        Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('delete trace flag'))
       );
       yield* refreshFlags();
     });
@@ -274,27 +301,22 @@ export const TraceFlagServiceLayer = Layer.effect(
       id: string,
       debugLevelId: string
     ) {
-      const connection = yield* connections.getConnection();
       yield* Effect.all({
-        traceFlagId: decodeTraceFlagId(id),
-        debugLevelId: decodeDebugLevelId(debugLevelId)
+        recordId: decodeTraceFlagId(id),
+        levelId: decodeDebugLevelId(debugLevelId)
       }).pipe(
-        Effect.flatMap(ids => apex.changeTraceFlagDebugLevel(connection, ids.traceFlagId, ids.debugLevelId)),
-        Effect.mapError(
-          error =>
-            new TraceFlagUpdateError({
-              message: `Failed to change trace flag debug level: ${error.message}`,
-              cause: error
-            })
-        )
+        Effect.flatMap(({ recordId, levelId }) => changeTraceFlagDebugLevelRecord(recordId, levelId)),
+        Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('change trace flag debug level'))
       );
       yield* refreshFlags();
     });
-    const getUserId = Effect.fn('TraceFlagService.getUserId')(function* () {
-      const { userId } = yield* SubscriptionRef.get(orgRef);
-      if (!userId) return yield* new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' });
-      return userId;
-    });
+    const userIdFrom = ({ userId }: DefaultOrgInfo) =>
+      userId
+        ? Effect.succeed(userId)
+        : Effect.fail(new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' }));
+    const getUserId = Effect.fn('TraceFlagService.getUserId')(() =>
+      SubscriptionRef.get(orgRef).pipe(Effect.flatMap(userIdFrom))
+    );
     return TraceFlagService.of({
       getTraceFlags,
       getTraceFlagForUser,
@@ -318,15 +340,10 @@ export const TraceFlagServiceLayer = Layer.effect(
         )
       ),
       deleteDebugLevel: Effect.fn('TraceFlagService.deleteDebugLevel')(function* (id: string) {
-        const connection = yield* connections.getConnection();
         yield* decodeDebugLevelId(id).pipe(
-          Effect.flatMap(debugLevelId => apex.deleteDebugLevel(connection, debugLevelId)),
-          Effect.mapError(
-            error =>
-              new DebugLevelDeleteError({
-                message: `Failed to delete debug level: ${error.message}`,
-                cause: error
-              })
+          Effect.flatMap(recordId => recordService.destroy({ ...toolingDebugLevel, recordId })),
+          Effect.catchTag(recordWriteErrorTags, cause =>
+            Effect.fail(new DebugLevelDeleteError({ message: `Failed to delete debug level: ${cause.message}`, cause }))
           )
         );
         yield* refreshFlags();
@@ -335,16 +352,17 @@ export const TraceFlagServiceLayer = Layer.effect(
         id: string,
         payload: Partial<CreateDebugLevelPayload>
       ) {
-        const connection = yield* connections.getConnection();
+        const { connection, orgId } = yield* captureOrg();
         yield* decodeDebugLevelId(id).pipe(
-          Effect.flatMap(debugLevelId => apex.updateDebugLevel(connection, debugLevelId, payload)),
-          Effect.mapError(
-            error =>
-              new TraceFlagUpdateError({
-                message: `Failed to update debug level: ${error.message}`,
-                cause: error
-              })
-          )
+          Effect.flatMap(recordId =>
+            recordService.update({
+              ...toolingDebugLevel,
+              orgId,
+              recordId,
+              fields: apex.debugLevelUpdateFields(connection, payload)
+            })
+          ),
+          Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('update debug level'))
         );
       }),
       ensureTraceFlag: Effect.fn('TraceFlagService.ensureTraceFlag')(function* (
@@ -353,49 +371,50 @@ export const TraceFlagServiceLayer = Layer.effect(
         logType: TraceFlagLogType = 'DEVELOPER_LOG',
         existingDebugLevelId?: string
       ) {
-        const debugLevelId = existingDebugLevelId ?? (yield* getOrCreateDebugLevel());
+        const { connection, orgId } = yield* isNotUndefined(existingDebugLevelId)
+          ? captureOrg()
+          : captureOrg().pipe(Effect.mapError(getOrCreateDebugLevelError));
+        const debugLevelId =
+          existingDebugLevelId ??
+          (yield* getOrCreateReplayDebugLevel(connection, orgId).pipe(Effect.mapError(getOrCreateDebugLevelError)));
         const ids = yield* Effect.all({
           userId: decodeOrFail(apex.TraceFlagEntityId, 'traced entity ID')(userId),
           debugLevelId: decodeOrFail(apex.DebugLevelId, 'debug level ID')(debugLevelId)
         });
-        return yield* connections.getConnection().pipe(
-          Effect.flatMap(connection =>
-            apex
-              .ensureTraceFlag(connection, ids.userId, ids.debugLevelId, {
-                duration,
-                logType,
-                onMutation: refreshFlags
-              })
-              .pipe(
-                Effect.mapError(error =>
-                  Match.value(error.operation).pipe(
-                    Match.when(
-                      'createTraceFlag',
-                      () =>
-                        new TraceFlagCreateError({
-                          message: `Failed to create trace flag: ${error.message}`,
-                          cause: error
-                        })
-                    ),
-                    Match.when('getTraceFlagForEntity', () => new TraceFlagNotFoundError({ message: error.message })),
-                    Match.orElse(
-                      () =>
-                        new TraceFlagUpdateError({
-                          message: `Failed to ensure trace flag: ${error.message}`,
-                          cause: error
-                        })
-                    )
-                  )
-                )
-              )
-          )
+        const existing = yield* apex
+          .getTraceFlagForEntity(connection, ids.userId, logType)
+          .pipe(Effect.mapError(error => new TraceFlagNotFoundError({ message: error.message })));
+        const refreshAfterEnsureUpdate = <A>(write: Effect.Effect<A, RecordError<OrgId>>) =>
+          write.pipe(
+            Effect.catchTag(orgBoundRecordWriteErrorTags, failToUpdateTraceFlag('ensure trace flag')),
+            Effect.tap(refreshFlags)
+          );
+        return yield* apex.ensureTraceFlagForExisting<TraceFlagWriteError, never>(
+          existing,
+          ids.debugLevelId,
+          duration,
+          {
+            create: () =>
+              createTraceFlagRecord(ids.userId, ids.debugLevelId, duration, logType, orgId).pipe(
+                Effect.catchTag(orgBoundRecordWriteErrorTags, failToCreateTraceFlag),
+                Effect.tap(refreshFlags)
+              ),
+            destroy: recordId => deleteTraceFlagRecord(recordId, orgId).pipe(refreshAfterEnsureUpdate),
+            changeDebugLevel: recordId =>
+              changeTraceFlagDebugLevelRecord(recordId, ids.debugLevelId, orgId).pipe(refreshAfterEnsureUpdate),
+            extend: (recordId, expirationDate) =>
+              updateTraceFlagRecord(recordId, orgId, expirationDate).pipe(refreshAfterEnsureUpdate)
+          }
         );
       }),
       cleanupExpired: Effect.fn('TraceFlagService.cleanupExpired')(function* () {
-        const flag = yield* getUserId().pipe(Effect.flatMap(userId => getTraceFlagForUser(userId)));
+        const org = yield* SubscriptionRef.get(orgRef);
+        const userId = yield* userIdFrom(org);
+        if (!org.orgId) return yield* missingOrg();
+        const flag = yield* getTraceFlagForUser(userId, 'DEVELOPER_LOG', org.orgId);
         const now = yield* Clock.currentTimeMillis;
         if (Option.isNone(flag) || flag.value.expirationDate.getTime() >= now) return false;
-        yield* deleteTraceFlag(flag.value.id);
+        yield* deleteTraceFlag(flag.value.id, org.orgId);
         return true;
       })
     });
