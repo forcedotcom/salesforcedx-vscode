@@ -47,13 +47,8 @@ import {
   SHOW_MESSAGE_EVENT,
   TRIGGER_EXCEPTION_PREFIX
 } from '../../../src/constants';
-import {
-  type ApexDebuggerEventType,
-  type DebuggerMessage,
-  StreamingClientInfo,
-  type StreamingEvent
-} from '../../../src/core/streamingClient';
 import { BreakpointService } from '../../../src/core/breakpointService';
+import { type DebuggerMessage } from '../../../src/core/debuggerEvent';
 import { SessionService } from '../../../src/core/sessionService';
 import { StreamingService } from '../../../src/core/streamingService';
 import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
@@ -65,6 +60,7 @@ import * as debuggerRequests from '../../../src/requestService/requestService';
 import { ApexDebugForTest } from './apexDebugForTest';
 import { DummyContainer, newStringValue } from './apexDebugVariablesHandling.test';
 
+type StreamingEvent = DebuggerMessage['event'];
 vi.mock('../../../src/core/toolingHttpLayer', () => ({ toolingHttpLayer: vi.fn() }));
 const testHome = vi.hoisted(async () => {
   const { mkdtemp } = await import('node:fs/promises');
@@ -263,10 +259,19 @@ describe('Interactive debugger adapter - unit', () => {
     it('Should launch successfully (interactive debugger)', async () => {
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
-      vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
+      const subscriptions = Promise.withResolvers<boolean>();
+      const subscribing = Promise.withResolvers<void>();
+      vi.spyOn(StreamingService.prototype, 'subscribe').mockImplementation(async () => {
+        subscribing.resolve();
+        return subscriptions.promise;
+      });
       vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
-      await adapter.launchRequest(initializedResponse, args);
+      const launch = adapter.launchRequest(initializedResponse, args);
+      await subscribing.promise;
+      expect(sessionStartSpy).not.toHaveBeenCalled();
+      subscriptions.resolve(true);
+      await launch;
 
       expect(sessionStartSpy).toHaveBeenCalledTimes(1);
       expect(adapter.getResponse(0).success).toBe(true);
@@ -299,6 +304,7 @@ describe('Interactive debugger adapter - unit', () => {
         )
       );
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
+      const disconnect = vi.spyOn(StreamingService.prototype, 'disconnect');
 
       await adapter.launchRequest(initializedResponse, args);
 
@@ -306,6 +312,7 @@ describe('Interactive debugger adapter - unit', () => {
       expect(adapter.getResponse(0).message).toBe(nls.localize('session_no_entity_access_text'));
       expect(adapter.getEvents()[0].event).toBe('sendMetric'); // launch Apex debugger
       expect(resetIdleTimersSpy).not.toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalledOnce();
     });
 
     it('Uses one authenticated Tooling session for launch, breakpoints, and detach', async () => {
@@ -758,7 +765,7 @@ describe('Interactive debugger adapter - unit', () => {
     let args: DebugProtocol.DisconnectArguments;
 
     beforeEach(() => {
-      streamingDisconnectSpy = vi.spyOn(StreamingService.prototype, 'disconnect').mockImplementation(() => {});
+      streamingDisconnectSpy = vi.spyOn(StreamingService.prototype, 'disconnect').mockResolvedValue(undefined);
       clearIdleTimersSpy = vi.spyOn(ApexDebugForTest.prototype, 'clearIdleTimers');
       response = {
         command: '',
@@ -778,6 +785,12 @@ describe('Interactive debugger adapter - unit', () => {
       expect(adapter.getResponse(0)).toEqual(response);
       expect(streamingDisconnectSpy).toHaveBeenCalledTimes(1);
       expect(clearIdleTimersSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('Closes streaming on adapter shutdown', async () => {
+      adapter.setRunAsServer(true);
+      await adapter.shutdown();
+      expect(streamingDisconnectSpy).toHaveBeenCalledOnce();
     });
 
     it('Should try to disconnect and stop', async () => {
@@ -1320,8 +1333,7 @@ describe('Interactive debugger adapter - unit', () => {
       const msg: DebuggerMessage = {
         event: {
           createdDate: new Date().toUTCString(),
-          replayId: 0,
-          type: 'foo'
+          replayId: 0
         },
         sobject: {
           SessionId: sessionId,
@@ -1345,39 +1357,9 @@ describe('Interactive debugger adapter - unit', () => {
     });
   });
 
-  describe('Streaming', () => {
-    let streamingSubscribeSpy: VitestMockInstance;
-
-    beforeEach(() => {
-      streamingSubscribeSpy = vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(undefined as any);
-    });
-
-    it('Should call streaming service subscribe', async () => {
-      await adapter.connectStreaming('foo');
-
-      expect(streamingSubscribeSpy).toHaveBeenCalledTimes(1);
-      expect(streamingSubscribeSpy.mock.calls[0]).toHaveLength(4);
-      expect(streamingSubscribeSpy.mock.calls[0][0]).toBe('foo');
-      expect(streamingSubscribeSpy.mock.calls[0][1]).toBe(adapter.getRequestConfig());
-      for (const obj of [streamingSubscribeSpy.mock.calls[0][2], streamingSubscribeSpy.mock.calls[0][3]]) {
-        expect(obj).toBeInstanceOf(StreamingClientInfo);
-        const clientInfo = obj as StreamingClientInfo;
-        expect([StreamingService.SYSTEM_EVENT_CHANNEL, StreamingService.USER_EVENT_CHANNEL]).toContain(
-          clientInfo.channel
-        );
-
-        expect(clientInfo.connectedHandler).toBeDefined();
-        expect(clientInfo.disconnectedHandler).toBeDefined();
-        expect(clientInfo.errorHandler).toBeDefined();
-        expect(clientInfo.messageHandler).toBeDefined();
-      }
-    });
-  });
-
   describe('Debugger events', () => {
     let sessionConnectedSpy: VitestMockInstance;
     let sessionStopSpy: VitestMockInstance;
-    let markEventProcessedSpy: VitestMockInstance;
     const assertExceptionBreakpointId = SalesforceId.make('07b000000000001');
     const fooExceptionBreakpointId = SalesforceId.make('07b000000000002');
     const innerExceptionBreakpointId = SalesforceId.make('07b000000000003');
@@ -1394,8 +1376,6 @@ describe('Interactive debugger adapter - unit', () => {
       sessionStopSpy = vi.spyOn(SessionService.prototype, 'forceStop');
       sessionConnectedSpy = vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
-      vi.spyOn(StreamingService.prototype, 'hasProcessedEvent').mockReturnValue(false);
-      markEventProcessedSpy = vi.spyOn(StreamingService.prototype, 'markEventProcessed');
     });
 
     it('[SessionTerminated] - Should stop session service', () => {
@@ -1625,8 +1605,6 @@ describe('Interactive debugger adapter - unit', () => {
         threadId: 1,
         reason: ''
       });
-      expect(markEventProcessedSpy).toHaveBeenCalledTimes(1);
-      expect(markEventProcessedSpy).toHaveBeenCalledWith('Stopped' satisfies ApexDebuggerEventType, 0);
 
       expect(adapter.getVariableContainer(variableReference)).toBeUndefined();
       expect(adapter.getStackFrameInfo(frameId)).toBeUndefined();

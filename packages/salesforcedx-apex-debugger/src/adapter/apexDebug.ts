@@ -65,8 +65,8 @@ import {
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
 import { getIsvDebuggerCredentials } from '../core/debuggerConfig';
+import { ApexDebuggerEvent, type DebuggerMessage } from '../core/debuggerEvent';
 import { SessionService } from '../core/sessionService';
-import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuilder } from '../core/streamingClient';
 import { StreamingService } from '../core/streamingService';
 import { makeToolingRuntime } from '../core/toolingRuntime';
 import { nls } from '../messages';
@@ -458,7 +458,7 @@ export class ApexDebug extends LoggingDebugSession {
   protected readonly requestConfig = createRequestConfig();
   protected mySessionService!: SessionService;
   protected myBreakpointService!: BreakpointService;
-  protected myStreamingService = StreamingService.getInstance();
+  protected myStreamingService = new StreamingService();
   protected requestThreads: Map<number, string>;
   protected threadId: number;
 
@@ -619,7 +619,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.requestConfig.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
       }
 
-      const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
+      const isStreamingConnected = await this.connectStreaming();
       if (!isStreamingConnected) {
         return this.sendResponse(response);
       }
@@ -692,6 +692,7 @@ export class ApexDebug extends LoggingDebugSession {
       }
     } finally {
       if (!response.success) {
+        await this.myStreamingService.disconnect();
         await this.disposeToolingRuntime();
       }
     }
@@ -762,8 +763,8 @@ export class ApexDebug extends LoggingDebugSession {
   ): Promise<void> {
     try {
       response.success = false;
-      this.myStreamingService.disconnect();
-      const sessionId = this.mySessionService.getSessionId();
+      await this.myStreamingService.disconnect();
+      const sessionId = this.mySessionService?.getSessionId();
       if (sessionId) {
         try {
           const terminatedSessionId = await this.mySessionService.stop(this.toolingSession, sessionId);
@@ -779,6 +780,16 @@ export class ApexDebug extends LoggingDebugSession {
     } finally {
       this.clearIdleTimers();
       await this.disposeToolingRuntime();
+    }
+  }
+
+  public override async shutdown(): Promise<void> {
+    try {
+      await this.myStreamingService.disconnect();
+    } finally {
+      this.clearIdleTimers();
+      await this.disposeToolingRuntime();
+      super.shutdown();
     }
   }
 
@@ -1276,91 +1287,48 @@ export class ApexDebug extends LoggingDebugSession {
     }
   }
 
-  public async connectStreaming(projectPath: string): Promise<boolean> {
-    const clientInfos: StreamingClientInfo[] = [];
-    for (const channel of [StreamingService.SYSTEM_EVENT_CHANNEL, StreamingService.USER_EVENT_CHANNEL]) {
-      const clientInfo = new StreamingClientInfoBuilder()
-        .forChannel(channel)
-        .withConnectedHandler(() => {
-          this.printToDebugConsole(nls.localize('streaming_connected_text', channel));
-        })
-        .withDisconnectedHandler(() => {
-          this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel));
-        })
-        .withErrorHandler((reason: string) => {
-          this.errorToDebugConsole(reason);
-        })
-        .withMsgHandler((message: DebuggerMessage) => {
-          const data = message;
-          if (data?.sobject && data.event) {
-            this.handleEvent(data);
-          }
-        })
-        .build();
-      clientInfos.push(clientInfo);
-    }
-    const systemChannelInfo = clientInfos[0];
-    const userChannelInfo = clientInfos[1];
-
-    return await this.myStreamingService.subscribe(projectPath, this.requestConfig, systemChannelInfo, userChannelInfo);
+  private async connectStreaming(): Promise<boolean> {
+    return this.myStreamingService.subscribe(this.requestConfig, {
+      connected: channel => this.printToDebugConsole(nls.localize('streaming_connected_text', channel)),
+      disconnected: channel => this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel)),
+      error: reason => this.errorToDebugConsole(`${nls.localize('streaming_error_text')}: ${reason}`),
+      acceptsMessage: message => this.acceptsEvent(message),
+      message: message => this.dispatchEvent(message)
+    });
   }
 
   public handleEvent(message: DebuggerMessage): void {
+    if (this.acceptsEvent(message)) {
+      this.dispatchEvent(message);
+    }
+  }
+
+  private acceptsEvent(message: DebuggerMessage): boolean {
     this.log(TRACE_CATEGORY_STREAMINGAPI, `handleEvent: received ${JSON.stringify(message)}`);
-    if (
-      !this.mySessionService.isConnected() ||
-      this.mySessionService.getSessionId() !== message.sobject.SessionId ||
-      this.myStreamingService.hasProcessedEvent(message.sobject.Type, message.event.replayId)
-    ) {
+    if (!this.mySessionService.isConnected() || this.mySessionService.getSessionId() !== message.sobject.SessionId) {
       this.log(TRACE_CATEGORY_STREAMINGAPI, 'handleEvent: event ignored');
-      return;
+      return false;
     }
-    switch (message.sobject.Type) {
-      case 'ApexException': {
-        this.handleApexException(message);
-        break;
-      }
-      case 'Debug': {
-        this.handleDebug(message);
-        break;
-      }
-      case 'RequestFinished': {
-        this.handleRequestFinished(message);
-        break;
-      }
-      case 'RequestStarted': {
-        this.handleRequestStarted(message);
-        break;
-      }
-      case 'Resumed': {
-        this.handleResumed(message);
-        break;
-      }
-      case 'SessionTerminated': {
-        this.handleSessionTerminated(message);
-        break;
-      }
-      case 'Stopped': {
-        this.handleStopped(message);
-        break;
-      }
-      case 'SystemGack': {
-        this.handleSystemGack(message);
-        break;
-      }
-      case 'SystemInfo': {
-        this.handleSystemInfo(message);
-        break;
-      }
-      case 'SystemWarning': {
-        this.handleSystemWarning(message);
-        break;
-      }
-      default: {
-        break;
-      }
-    }
-    this.myStreamingService.markEventProcessed(message.sobject.Type, message.event.replayId);
+    return true;
+  }
+
+  private dispatchEvent(message: DebuggerMessage): void {
+    ApexDebuggerEvent.match(message.sobject, {
+      ApexException: () => this.handleApexException(message),
+      Debug: () => this.handleDebug(message),
+      HeartBeat: () => undefined,
+      LogLine: () => undefined,
+      OrgChange: () => undefined,
+      Ready: () => undefined,
+      RequestStarted: () => this.handleRequestStarted(message),
+      RequestFinished: () => this.handleRequestFinished(message),
+      Resumed: () => this.handleResumed(message),
+      SessionTerminated: () => this.handleSessionTerminated(message),
+      Stopped: () => this.handleStopped(message),
+      SystemInfo: () => this.handleSystemInfo(message),
+      SystemGack: () => this.handleSystemGack(message),
+      SystemWarning: () => this.handleSystemWarning(message)
+    });
   }
 
   public logEvent(message: DebuggerMessage): void {
@@ -1399,7 +1367,7 @@ export class ApexDebug extends LoggingDebugSession {
     this.printToDebugConsole(logMessage, eventDescriptionSourceFile, eventDescriptionSourceLine);
   }
 
-  private getThreadIdFromRequestId(requestId: string | undefined): number | undefined {
+  private getThreadIdFromRequestId(requestId: DebuggerMessage['sobject']['RequestId']): number | undefined {
     for (const threadId of this.requestThreads.keys()) {
       if (this.requestThreads.get(threadId) === requestId) {
         return threadId;

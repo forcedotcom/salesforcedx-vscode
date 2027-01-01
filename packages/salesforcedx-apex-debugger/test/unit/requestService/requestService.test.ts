@@ -51,12 +51,19 @@ describe('Debugger requests', () => {
   describe('executeRequest()', () => {
     const postCommand = new TestCommand(undefined, testRequestBody);
     const getCommand = new TestCommand('name=Caf%C3%A9');
+    const proxyEnvNames = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'] as const;
     const server = createServer();
     let serverUrl: string;
     let requestConfig: RequestConfig;
     let execute: ReturnType<typeof executeRequest>;
+    let savedProxyEnv: Partial<Record<(typeof proxyEnvNames)[number], string>> = {};
 
     beforeEach(async () => {
+      savedProxyEnv = {};
+      for (const name of proxyEnvNames) {
+        savedProxyEnv[name] = process.env[name];
+        delete process.env[name];
+      }
       server.listen(0, '127.0.0.1');
       await once(server, 'listening');
       const address = server.address();
@@ -69,6 +76,14 @@ describe('Debugger requests', () => {
     });
 
     afterEach(async () => {
+      for (const name of proxyEnvNames) {
+        const saved = savedProxyEnv[name];
+        if (saved === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = saved;
+        }
+      }
       server.close();
       server.closeAllConnections();
       await once(server, 'close');
@@ -111,6 +126,16 @@ describe('Debugger requests', () => {
         expect(post).not.toHaveProperty('headers.proxy-authorization');
         expect(get).not.toHaveProperty('headers.proxy-authorization');
       }
+    });
+
+    it('uses HTTP_PROXY from the environment when no proxy is configured', async () => {
+      process.env.HTTP_PROXY = serverUrl;
+      requestConfig.instanceUrl = 'http://salesforce.invalid';
+      server.on('request', (_request, response) => {
+        response.end('via env proxy');
+      });
+
+      await expect(execute(getCommand, 'GET')).resolves.toBe('via env proxy');
     });
 
     it.each([200, 400])('preserves the response body for HTTP %i', async status => {
