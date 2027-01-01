@@ -679,13 +679,14 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
     })
   );
 
-  effectTest.effect('reports no target org when cleanup has neither an org ID nor a user ID', ({ expect }) =>
+  effectTest.effect.each([
+    { targetOrg: {}, errorTag: 'NoTargetOrgConfiguredError' },
+    { targetOrg: { orgId }, errorTag: 'UserIdNotFoundError' }
+  ] as const)('reports $errorTag when cleanup has incomplete target org info', ({ targetOrg, errorTag }, { expect }) =>
     Effect.gen(function* () {
       const service = yield* TraceFlagService;
-      yield* SubscriptionRef.set(yield* TargetOrgRef, {});
-      expect(yield* service.cleanupExpired().pipe(Effect.flip)).toMatchObject({
-        _tag: 'NoTargetOrgConfiguredError'
-      });
+      yield* SubscriptionRef.set(yield* TargetOrgRef, targetOrg);
+      expect(yield* service.cleanupExpired().pipe(Effect.flip)).toMatchObject({ _tag: errorTag });
     })
   );
 

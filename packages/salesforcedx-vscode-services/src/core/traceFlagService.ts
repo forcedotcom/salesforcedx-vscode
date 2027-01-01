@@ -21,7 +21,6 @@ import {
   DebugLevelItemSchema,
   TraceFlagItemSchema,
   type CreateDebugLevelPayload,
-  type DefaultOrgInfo,
   type OrgId,
   type RecordError,
   type TraceFlagItem,
@@ -65,7 +64,6 @@ const replayDebugLevel = {
 } satisfies CreateDebugLevelPayload;
 const toolingTraceFlag = { sObject: 'TraceFlag', tooling: true };
 const toolingDebugLevel = { sObject: 'DebugLevel', tooling: true };
-const missingOrg = () => new NoTargetOrgConfiguredError({ message: 'No target org configured' });
 const getOrCreateDebugLevelError = (cause: { readonly message: string }) =>
   new DebugLevelCreateError({ message: `Failed to get or create debug level: ${cause.message}`, cause });
 const recordWriteErrorTags = ['RecordRequestError', 'RecordRejectedError', 'SchemaError'] as const;
@@ -324,13 +322,11 @@ export const TraceFlagServiceLayer = Layer.effect(
           )
         )
     );
-    const userIdFrom = ({ userId }: DefaultOrgInfo) =>
-      userId
-        ? Effect.succeed(userId)
-        : Effect.fail(new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' }));
-    const getUserId = Effect.fn('TraceFlagService.getUserId')(() =>
-      SubscriptionRef.get(orgRef).pipe(Effect.flatMap(userIdFrom))
-    );
+    const getUserId = Effect.fn('TraceFlagService.getUserId')(function* () {
+      const { userId } = yield* SubscriptionRef.get(orgRef);
+      if (!userId) return yield* new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' });
+      return userId;
+    });
     return TraceFlagService.of({
       getTraceFlags,
       getTraceFlagForUser,
@@ -430,9 +426,9 @@ export const TraceFlagServiceLayer = Layer.effect(
           )
       ),
       cleanupExpired: Effect.fn('TraceFlagService.cleanupExpired')(function* () {
-        const org = yield* SubscriptionRef.get(orgRef);
-        if (!org.orgId) return yield* missingOrg();
-        const userId = yield* userIdFrom(org);
+        const { orgId, userId } = yield* SubscriptionRef.get(orgRef);
+        if (!orgId) return yield* new NoTargetOrgConfiguredError({ message: 'No target org configured' });
+        if (!userId) return yield* new UserIdNotFoundError({ message: 'Could not determine user ID for trace flag' });
         return yield* preventOrgChanges(
           connection =>
             Effect.gen(function* () {
@@ -442,7 +438,7 @@ export const TraceFlagServiceLayer = Layer.effect(
               yield* deleteTraceFlagForConnection(connection, flag.value.id);
               return true;
             }),
-          org.orgId
+          orgId
         );
       })
     });
