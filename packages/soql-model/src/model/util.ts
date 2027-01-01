@@ -56,7 +56,7 @@ const isUnmodeledSyntax = (model: Record<string, any>): boolean => 'unmodeledSyn
  * @param collector
  */
 const getUnmodeledSyntax = (model: Record<string, any>, collector?: UnmodeledSyntaxImpl[]): UnmodeledSyntaxImpl[] => {
-  collector = collector || [];
+  collector ||= [];
   if ('unmodeledSyntax' in model) {
     collector.push(model as UnmodeledSyntaxImpl);
     return collector;
