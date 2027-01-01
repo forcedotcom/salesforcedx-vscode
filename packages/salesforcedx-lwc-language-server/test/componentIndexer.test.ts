@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -148,6 +148,18 @@ describe('ComponentIndexer', () => {
         expect(getTagName(componentIndexer.findTagByName('c:todo')!)).toBe('todo');
         expect(getTagName(componentIndexer.findTagByName('c:todoItem')!)).toBe('todo_item');
         expect(componentIndexer.findTagByName('c:todo-foo')).toBeNull();
+      });
+
+      it.each([
+        ['c-foo2-bar', 'foo2Bar'],
+        ['c-foo-2-bar', 'foo2Bar'],
+        ['c-my_component-name', 'my_componentName'],
+        ['c:foo2Bar', 'foo2_bar']
+      ])('finds %s in the %s folder', async (query, folder) => {
+        const tag = await createTag({ file: path.join('lwc', folder, `${folder}.js`) });
+        componentIndexer.tags.set(folder, tag);
+
+        expect(componentIndexer.findTagByName(query)).toBe(tag);
       });
 
       it('should return null when query provided cannot be mapped', () => {

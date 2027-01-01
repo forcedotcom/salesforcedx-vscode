@@ -498,7 +498,17 @@ Requires caret ranges for external `@salesforce/*` entries in `dependencies` and
 
 Requires caret ranges for all `@lwc/*` entries in those sections in `packages/*/package.json`.
 
+For pnpm catalog references, pass a map from catalog name (`default` for `catalog:`) to dependency ranges as the rule's first option. The rule checks the resolved range.
+
 `@salesforce/apex`, `@salesforce/label`, and `@salesforce/schema` retain their pin exceptions. This repository's `pnpm lint` checks the root manifest as well as workspace manifests.
+
+### package-json-catalog-deps
+
+Requires `devDependencies` managed by a pnpm catalog to reference it as `catalog:` (default catalog) or `catalog:<name>` (named catalog), instead of a literal range — even a literal equal to the catalog range. A `catalog:` reference whose dependency is missing from the referenced catalog is also an error.
+
+Runtime `dependencies` are not checked: publishable packages are packed and installed outside the pnpm workspace, where `catalog:` cannot resolve, so they keep literal ranges.
+
+Pass a map from catalog name (`default` for `catalog:`) to the cataloged dependency names and ranges as the rule's first option. To change a cataloged version, edit only `pnpm-workspace.yaml` and run `pnpm install` to regenerate `pnpm-lock.yaml`. For a package that needs a different `devDependency` version, add a named catalog entry in `pnpm-workspace.yaml` and reference `catalog:<name>`; never copy a cataloged dependency's range as a literal.
 
 ### vscodeignore-required-patterns
 

@@ -154,8 +154,7 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@salesforce/vscode-services-v3-compat": "*",
-    "shx": "^0.4.0"
+    "@salesforce/vscode-services-v3-compat": "*"
   },
   "engines": {
     "node": ">=24.18.0"

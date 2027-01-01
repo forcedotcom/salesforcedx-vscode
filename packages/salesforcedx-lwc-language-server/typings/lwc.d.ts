@@ -62,6 +62,7 @@ declare module '@lwc/template-compiler' {
     export interface Config {
         [key: string]: any;
     }
+    export function kebabcaseToCamelcase(name: string): string;
     export default function compile(source: string, filename: string, config: Config): TemplateCompileResult;
 }
 

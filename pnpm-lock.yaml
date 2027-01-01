@@ -162,9 +162,24 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@lwc/engine-dom':
+      specifier: ^9.0.0
+      version: 9.6.1
+    '@playwright/test':
+      specifier: ^1.64.1
+      version: 1.65.1
+    prettier:
+      specifier: 3.8.3
+      version: 3.8.3
+
 overrides:
   '@salesforce/core': 9.6.0
+  '@salesforce/templates>@effect/platform-node': ^4.2.1
+  '@salesforce/templates>effect': ^4.2.2
   '@azure/monitor-opentelemetry-exporter': 1.0.0-beta.48
+  dts-bundle-generator>typescript: ^6.0.3
   protobufjs: 7.6.5
   '@jsforce/jsforce-node': 3.13.1
   '@vscode/test-web>playwright': ^1.64.1
@@ -238,14 +253,8 @@ importers:
         specifier: 0.59.0
         version: 0.59.0
       '@lwc/engine-dom':
-        specifier: 8.26.2
-        version: 8.26.2
-      '@lwc/synthetic-shadow':
-        specifier: 9.1.2
-        version: 9.1.2
-      '@lwc/wire-service':
-        specifier: 2.50.0
-        version: 2.50.0
+        specifier: 'catalog:'
+        version: 9.6.1
       '@octokit/core':
         specifier: ^7
         version: 7.0.8
@@ -253,7 +262,7 @@ importers:
         specifier: 7.6.1
         version: 7.6.1
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/apex-tmlanguage':
         specifier: ^2.0.3
@@ -448,7 +457,7 @@ importers:
         specifier: ^1.64.1
         version: 1.65.1
       prettier:
-        specifier: 3.8.3
+        specifier: 'catalog:'
         version: 3.8.3
       pretty-quick:
         specifier: 4.2.2
@@ -695,7 +704,7 @@ importers:
         specifier: ^17.0.3
         version: 17.0.4
       prettier:
-        specifier: 3.8.3
+        specifier: 'catalog:'
         version: 3.8.3
       sinon:
         specifier: ^17.0.1
@@ -833,8 +842,8 @@ importers:
         version: 3.2.0
     devDependencies:
       '@lwc/engine-dom':
-        specifier: ^8.26.2
-        version: 8.26.2
+        specifier: 'catalog:'
+        version: 9.6.1
       '@types/vscode':
         specifier: 1.90.0
         version: 1.90.0
@@ -880,12 +889,6 @@ importers:
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
-      babel-types:
-        specifier: ^6.26.0
-        version: 6.26.0
-      change-case:
-        specifier: ^4.1.1
-        version: 4.1.2
       comment-parser:
         specifier: ^0.7.6
         version: 0.7.6
@@ -908,18 +911,9 @@ importers:
       '@types/babel-types':
         specifier: ^7.0.8
         version: 7.0.16
-      colormin:
-        specifier: 1.1.2
-        version: 1.1.2
-      js-base64:
-        specifier: 3.7.8
-        version: 3.7.8
       minimatch:
         specifier: ^11.0.25
         version: 11.0.25
-      num2fraction:
-        specifier: 1.2.2
-        version: 1.2.2
 
   packages/salesforcedx-utils:
     dependencies:
@@ -1153,7 +1147,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@playwright/test':
-        specifier: ^1.64.1
+        specifier: 'catalog:'
         version: 1.65.1
       '@salesforce/apex-node':
         specifier: workspace:*
@@ -1541,7 +1535,7 @@ importers:
         version: 3.2.0
     devDependencies:
       '@salesforce/playwright-vscode-ext':
-        specifier: '*'
+        specifier: workspace:*
         version: link:../playwright-vscode-ext
       memfs:
         specifier: ^4.38.1
@@ -1616,9 +1610,6 @@ importers:
       '@salesforce/vscode-services-v3-compat':
         specifier: '*'
         version: link:../salesforcedx-vscode-services-v3-compat
-      shx:
-        specifier: ^0.4.0
-        version: 0.4.0
 
   packages/salesforcedx-vscode-services-v3-compat:
     dependencies:
@@ -1711,7 +1702,7 @@ importers:
         specifier: ^7.0.0
         version: 7.29.7(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1)
       '@lwc/engine-dom':
-        specifier: ^9.0.0
+        specifier: 'catalog:'
         version: 9.6.1
       '@lwc/eslint-plugin-lwc':
         specifier: ^3.5.0
@@ -1719,12 +1710,6 @@ importers:
       '@lwc/rollup-plugin':
         specifier: ^9.3.4
         version: 9.6.1(rollup@4.68.8)(supports-color@8.1.1)
-      '@lwc/synthetic-shadow':
-        specifier: ^9.1.1
-        version: 9.1.2
-      '@lwc/wire-service':
-        specifier: ^2.50.0
-        version: 2.50.0
       '@rollup/plugin-alias':
         specifier: ^6.0.0
         version: 6.0.1(rollup@4.68.8)
@@ -1843,10 +1828,6 @@ importers:
       vscode-languageserver-textdocument:
         specifier: 1.0.12
         version: 1.0.12
-    devDependencies:
-      '@types/vscode':
-        specifier: ^1.90.0
-        version: 1.146.0
 
   packages/soql-model:
     dependencies:
@@ -2515,24 +2496,11 @@ packages:
       '@opentelemetry/sdk-trace':
         optional: true
 
-  '@effect/platform-node-shared@4.2.0':
-    resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
-    engines: {node: '>=22.19.0'}
-    peerDependencies:
-      effect: ^4.2.0
-
   '@effect/platform-node-shared@4.2.1':
     resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       effect: ^4.2.1
-
-  '@effect/platform-node@4.2.0':
-    resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
-    engines: {node: '>=22.19.0'}
-    peerDependencies:
-      effect: ^4.2.0
-      redis: '>=5.1.0 <7.0.0'
 
   '@effect/platform-node@4.2.1':
     resolution: {integrity: sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ==}
@@ -3356,9 +3324,6 @@ packages:
   '@lwc/engine-dom@2.50.0':
     resolution: {integrity: sha512-BKiNJ/E9eC/vIQ3+CYL1TCrDvXWxfjrzqs4G/zOJOxEL4/BfHBxW2H0fndUmN0kHrFwBNklTqlji5Cos1ZezNQ==}
 
-  '@lwc/engine-dom@8.26.2':
-    resolution: {integrity: sha512-1Lb4iucOxk9mLZbe+bN2sds8+uzQouujvQsP5fsXRiGCD3quNm2INU9sRSBrdt/Q2/EhXvODpTCMh/iZ41pdTg==}
-
   '@lwc/engine-dom@9.6.1':
     resolution: {integrity: sha512-3MPlal3cybZ8bC4InN2GMqgCvKMruutWKd0u8PziF++S3X1Y2NnrOk8un0X7x7xZAPSNFlSftBtW9k5/vXvGdA==}
     engines: {node: '>=16.6.0'}
@@ -3445,10 +3410,6 @@ packages:
 
   '@lwc/synthetic-shadow@2.50.0':
     resolution: {integrity: sha512-8/Z8lSUlS5Q2Ss8CesJfXBCVRcg/BZ2zxEhItlKVjmDYDyZ9RqU7NZxn+bSRTDOt1ucN3EHY48wDWoN4V28MUw==}
-
-  '@lwc/synthetic-shadow@9.1.2':
-    resolution: {integrity: sha512-0Qt78COVDAiidxSq+WRdxPnI8TCnhXQ2zN+IQSw4RSbBRAq+53jd+Hf0b71TF3sxoob6WtpDzGPEs9bhNikqAQ==}
-    engines: {node: '>=16.6.0'}
 
   '@lwc/template-compiler@2.50.0':
     resolution: {integrity: sha512-R3t2UeV+aiiH16rxbO4cWK+Jon4LVs7D2tcm22uePVuTKnDTXr69aN+rYET8WAOwtVPw/as6vHqxG9ZtyVEASQ==}
@@ -5940,12 +5901,6 @@ packages:
     peerDependencies:
       '@babel/core': ^7.0.0 || ^8.0.0-0
 
-  babel-runtime@6.26.0:
-    resolution: {integrity: sha512-ITKNuq2wKlW1fJg9sSW52eepoYgZBggvOAHC0u/CYu/qxQ9EVzThCgR69BnSXLHjy2f7SY5zaQ4yt7H9ZVxY2g==}
-
-  babel-types@6.26.0:
-    resolution: {integrity: sha512-zhe3V/26rCWsEZK8kZN+HaQj5yQ1CilTObixFzKW1UWjqG7618Twz6YEsCnjfg5gBcJh02DrpCkS9h98ZqDY+g==}
-
   babel-walk@3.0.0-canary-5:
     resolution: {integrity: sha512-GAwkz0AihzY5bkwIY5QDR+LvsRQgB/B+1foMPvi0FZPMl5fjD7ICiznUiBdLYMH1QYe6vqu4gWYytZOccLouFw==}
     engines: {node: '>= 10.0.0'}
@@ -6360,17 +6315,8 @@ packages:
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
 
-  color-string@0.3.0:
-    resolution: {integrity: sha512-sz29j1bmSDfoAxKIEU6zwoIZXN6BrFbAMIhfYCNyiZXBDuU/aiHlN84lp/xDzL2ubyFhLDobHIlU1X70XRrMDA==}
-
-  color@0.11.4:
-    resolution: {integrity: sha512-Ajpjd8asqZ6EdxQeqGzU5WBhhTfJ/0cA4Wlbre7e5vXfmDSmda7Ov6jeKoru+b0vHcb1CqvuroTHp5zIWzhVMA==}
-
   colorette@2.0.20:
     resolution: {integrity: sha512-IfEDxwoWIjkeXL1eXcDiow4UbKjhLdq6/EuSVR9GMN7KVH3r9gQ83e73hsz1Nd1T3ijd5xv1wcWRYO+D6kCI2w==}
-
-  colormin@1.1.2:
-    resolution: {integrity: sha512-XSEQUUQUR/lXqGyddiNH3XYFUPYlYr1vXy9rTFMsSOw+J7Q6EQkdlQIrTlYn4TccpsOaUE1PYQNjBn20gwCdgQ==}
 
   colors-cli@1.0.33:
     resolution: {integrity: sha512-PWGsmoJFdOB0t+BeHgmtuoRZUQucOLl5ii81NBzOOGVxlgE04muFNHlR5j8i8MKbOPELBl3243AI6lGBTj5ICQ==}
@@ -6518,10 +6464,6 @@ packages:
   core-js-pure@3.51.0:
     resolution: {integrity: sha512-NE4SFDJ+qzQeqHG2vVSNwopzS6zZNPYJ5kinIqs+OofTqGzOmICgT89E/yvS9XY7rwb3eU1utWXTJ9nVFqv74A==}
 
-  core-js@2.6.12:
-    resolution: {integrity: sha512-Kb2wC0fvsWfQrgk8HU5lW6U/Lcs8+9aaYcy4ZFc6DDlo4nZ7n70dEgE5rtR0oG6ufKDUnrwfWL1mXR5ljDatrQ==}
-    deprecated: core-js@<3.23.3 is no longer maintained and not recommended for usage due to the number of issues. Because of the V8 engine whims, feature detection in old core-js versions could cause a slowdown up to 100x even if nothing is polyfilled. Some versions have web compatibility issues. Please, upgrade your dependencies to the actual version of core-js.
-
   core-js@3.51.0:
     resolution: {integrity: sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw==}
 
@@ -6587,9 +6529,6 @@ packages:
   csprng@0.1.2:
     resolution: {integrity: sha512-D3WAbvvgUVIqSxUfdvLeGjuotsB32bvfVPd+AaaTWMtyUeC9zgCnw5xs94no89yFLVsafvY9dMZEhTwsY/ZecA==}
     engines: {node: '>=0.6.0'}
-
-  css-color-names@0.0.4:
-    resolution: {integrity: sha512-zj5D7X1U2h2zsXOAM8EyUREBnnts6H+Jm+d1M2DbiQQcUtnqgQsMrdo8JW9R80YFUmIdBZeMu5wvYM7hcgWP/Q==}
 
   css-select@5.2.2:
     resolution: {integrity: sha512-TizTzUddG/xYLA3NXodFM0fSbNizXjOKhqiQQwvhlspadZokn1KDy0NZFS0wuEubIYAV5/c1/lAr0TaaFXEXzw==}
@@ -6890,9 +6829,6 @@ packages:
 
   effect@4.1.0:
     resolution: {integrity: sha512-lGx2MJJyrXA8RZb2UpQ/0Nkb5Utaimby7oD92+18noBxLPE85IFOvptdzau8dvcxAOwfwHo9iqapbKeFzqQM/Q==}
-
-  effect@4.2.0:
-    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   effect@4.2.2:
     resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
@@ -7883,10 +7819,6 @@ packages:
     resolution: {integrity: sha512-NqADB8VjPFLM2V0VvHUewwwsw0ZWBaIdgo+ieHtK3hasLz4qeCRjYcqfB6AQrBggRKppKF8L52/VqdVsO47Dlw==}
     engines: {node: '>= 0.4'}
 
-  has@1.0.4:
-    resolution: {integrity: sha512-qdSAmqLF6209RFj4VVItywPMbm3vWylknmB3nvNiUIs72xAimcM8nVYxYr7ncvZq5qzk9MKIZR8ijqD/1QuYjQ==}
-    engines: {node: '>= 0.4.0'}
-
   hash-base@3.0.5:
     resolution: {integrity: sha512-vXm0l45VbcHEVlTCzs8M+s0VeYsB2lnlAaThoLKGXr3bE/VWDOelNUnycUPEhKEaXARL2TEFjBOyUiM6+55KBg==}
     engines: {node: '>= 0.10'}
@@ -8532,9 +8464,6 @@ packages:
   joycon@3.1.1:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
     engines: {node: '>=10'}
-
-  js-base64@3.7.8:
-    resolution: {integrity: sha512-hNngCeKxIUQiEUN3GPJOkz4wF/YvdUdbNL9hsBcMQTkKzboD7T/q3OYOuuPZLUE6dBxSGpwhk5mwuDud7JVAow==}
 
   js-stringify@1.0.2:
     resolution: {integrity: sha512-rtS5ATOo2Q5k1G+DADISilDA6lv79zIiwFd6CcjuIxGKLFm5C+RLImRscVap9k55i+MOZwgliw+NejvkLuGD5g==}
@@ -9365,9 +9294,6 @@ packages:
   nth-check@2.1.1:
     resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
 
-  num2fraction@1.2.2:
-    resolution: {integrity: sha512-Y1wZESM7VUThYY+4W+X4ySH2maqcA+p7UR+w8VWNWVAd6lwuXXWz/w/Cz43J/dI2I+PS6wD5N+bJUF+gjWvIqg==}
-
   nunjucks@3.2.4:
     resolution: {integrity: sha512-26XRV6BhkgK0VOxfbU5cQI+ICFUtMLixv1noZn1tGU38kQH5A5nmmbk/O45xdyBhD1esk47nKrY0mvQpZIhRjQ==}
     engines: {node: '>= 6.9.0'}
@@ -10079,9 +10005,6 @@ packages:
   reflect.getprototypeof@1.0.10:
     resolution: {integrity: sha512-00o4I+DVrefhv+nX0ulyi3biSHCPDe+yLv5o/p6d/UVlirijB8E16FtfwSAi4g3tcqrQ4lRAqQSoFEZJehYEcw==}
     engines: {node: '>= 0.4'}
-
-  regenerator-runtime@0.11.1:
-    resolution: {integrity: sha512-MguG95oij0fC3QV3URf4V2SDYGJhJnJGqvIIgdECeODCT98wSWDAJ94SSuVpYQUoTcGUIL6L4yNB7j1DFFHSBg==}
 
   regexp.prototype.flags@1.5.4:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
@@ -10810,10 +10733,6 @@ packages:
   to-buffer@1.2.2:
     resolution: {integrity: sha512-db0E3UJjcFhpDhAF4tLo03oli3pwl3dbnzXOUIlRKrp+ldk/VUxzpWYZENsw2SZiuBjHAk7DfB0VU7NKdpb6sw==}
     engines: {node: '>= 0.4'}
-
-  to-fast-properties@1.0.3:
-    resolution: {integrity: sha512-lxrWP8ejsq+7E3nNjwYmUBMAgjMTZoTI+sdBOpvNyijeDLa29LUn9QaoXAHv4+Z578hbmHHJKZknzxVtvo77og==}
-    engines: {node: '>=0.10.0'}
 
   to-regex-range@5.0.1:
     resolution: {integrity: sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ==}
@@ -12497,40 +12416,11 @@ snapshots:
       '@opentelemetry/sdk-metrics': 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace': 3.1.2(@opentelemetry/api@1.10.0)
 
-  '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
-    dependencies:
-      '@types/ws': 8.18.2
-      effect: 4.2.0
-      ws: 8.23.4
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
   '@effect/platform-node-shared@4.2.1(effect@4.2.2)':
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.2.2
       ws: 8.23.4
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
-  '@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))':
-    dependencies:
-      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
-      effect: 4.2.0
-      redis: 6.4.0(@opentelemetry/api@1.10.0)
-      undici: 8.14.1
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
-  '@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.9.1))':
-    dependencies:
-      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
-      effect: 4.2.0
-      redis: 6.4.0(@opentelemetry/api@1.9.1)
-      undici: 8.14.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -13421,8 +13311,6 @@ snapshots:
 
   '@lwc/engine-dom@2.50.0': {}
 
-  '@lwc/engine-dom@8.26.2': {}
-
   '@lwc/engine-dom@9.6.1': {}
 
   '@lwc/engine-server@2.50.0': {}
@@ -13530,8 +13418,6 @@ snapshots:
       postcss-value-parser: 4.2.0
 
   '@lwc/synthetic-shadow@2.50.0': {}
-
-  '@lwc/synthetic-shadow@9.1.2': {}
 
   '@lwc/template-compiler@2.50.0':
     dependencies:
@@ -14571,9 +14457,9 @@ snapshots:
 
   '@salesforce/templates@67.0.0(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/platform-node': 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@salesforce/vscode-i18n': 66.8.0
-      effect: 4.2.0
+      effect: 4.2.2
       ejs: 3.1.10
       mime-types: 3.0.2
     transitivePeerDependencies:
@@ -14583,9 +14469,9 @@ snapshots:
 
   '@salesforce/templates@67.0.0(redis@6.4.0(@opentelemetry/api@1.9.1))':
     dependencies:
-      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.9.1))
+      '@effect/platform-node': 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n': 66.8.0
-      effect: 4.2.0
+      effect: 4.2.2
       ejs: 3.1.10
       mime-types: 3.0.2
     transitivePeerDependencies:
@@ -16183,18 +16069,6 @@ snapshots:
       '@babel/plugin-syntax-private-property-in-object': 7.14.5(@babel/core@7.29.13(supports-color@8.1.1))
       '@babel/plugin-syntax-top-level-await': 7.14.5(@babel/core@7.29.13(supports-color@8.1.1))
 
-  babel-runtime@6.26.0:
-    dependencies:
-      core-js: 2.6.12
-      regenerator-runtime: 0.11.1
-
-  babel-types@6.26.0:
-    dependencies:
-      babel-runtime: 6.26.0
-      esutils: 2.0.3
-      lodash: 4.18.1
-      to-fast-properties: 1.0.3
-
   babel-walk@3.0.0-canary-5:
     dependencies:
       '@babel/types': 7.29.15
@@ -16683,23 +16557,7 @@ snapshots:
 
   color-name@1.1.4: {}
 
-  color-string@0.3.0:
-    dependencies:
-      color-name: 1.1.4
-
-  color@0.11.4:
-    dependencies:
-      clone: 1.0.4
-      color-convert: 1.9.3
-      color-string: 0.3.0
-
   colorette@2.0.20: {}
-
-  colormin@1.1.2:
-    dependencies:
-      color: 0.11.4
-      css-color-names: 0.0.4
-      has: 1.0.4
 
   colors-cli@1.0.33: {}
 
@@ -16830,8 +16688,6 @@ snapshots:
 
   core-js-pure@3.51.0: {}
 
-  core-js@2.6.12: {}
-
   core-js@3.51.0: {}
 
   core-util-is@1.0.3: {}
@@ -16926,8 +16782,6 @@ snapshots:
   csprng@0.1.2:
     dependencies:
       sequin: 0.1.1
-
-  css-color-names@0.0.4: {}
 
   css-select@5.2.2:
     dependencies:
@@ -17222,8 +17076,6 @@ snapshots:
       fast-check: 3.23.2
 
   effect@4.1.0: {}
-
-  effect@4.2.0: {}
 
   effect@4.2.2: {}
 
@@ -18426,8 +18278,6 @@ snapshots:
     dependencies:
       has-symbols: 1.1.0
 
-  has@1.0.4: {}
-
   hash-base@3.0.5:
     dependencies:
       inherits: 2.0.4
@@ -19164,8 +19014,6 @@ snapshots:
   jose@6.2.18: {}
 
   joycon@3.1.1: {}
-
-  js-base64@3.7.8: {}
 
   js-stringify@1.0.2: {}
 
@@ -20118,8 +19966,6 @@ snapshots:
   nth-check@2.1.1:
     dependencies:
       boolbase: 1.0.0
-
-  num2fraction@1.2.2: {}
 
   nunjucks@3.2.4(chokidar@3.6.0):
     dependencies:
@@ -21077,8 +20923,6 @@ snapshots:
       get-proto: 1.0.1
       which-builtin-type: 1.2.1
 
-  regenerator-runtime@0.11.1: {}
-
   regexp.prototype.flags@1.5.4:
     dependencies:
       call-bind: 1.0.9
@@ -21968,8 +21812,6 @@ snapshots:
       isarray: 2.0.5
       safe-buffer: 5.2.1
       typed-array-buffer: 1.0.3
-
-  to-fast-properties@1.0.3: {}
 
   to-regex-range@5.0.1:
     dependencies:
