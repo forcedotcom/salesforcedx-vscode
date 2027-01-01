@@ -51,7 +51,7 @@ async function build() {
 
   const pkgPath = path.join(PKG_DIR, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  pkg.contributes = pkg.contributes ?? {};
+  pkg.contributes ??= {};
   pkg.contributes.icons = icons;
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 

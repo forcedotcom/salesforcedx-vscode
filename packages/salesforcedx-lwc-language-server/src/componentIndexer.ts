@@ -293,7 +293,7 @@ export default class ComponentIndexer {
           const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
           // The assumption here is that sfdxTsConfig will not be modified by the user as
           // it is located in the .sfdx directory.
-          sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
+          sfdxTsConfig.compilerOptions ??= { paths: {} };
           sfdxTsConfig.compilerOptions.paths = yield* Effect.tryPromise(() => this.getTsConfigPathMapping());
 
           // Update the actual tsconfig file
@@ -335,7 +335,7 @@ export default class ComponentIndexer {
         if (folderName === fileName) {
           const componentName = `c/${fileName}`;
           const componentFilePath = toTsConfigComponentPath(dir, fileName);
-          files[componentName] = files[componentName] ?? [];
+          files[componentName] ??= [];
           if (!files[componentName].includes(componentFilePath)) {
             files[componentName].push(componentFilePath);
           }
