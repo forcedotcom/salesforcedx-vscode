@@ -270,8 +270,8 @@ export default class ComponentIndexer {
     if (fileExists) {
       try {
         const sfdxTsConfig: SfdxTsConfig = await readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor);
-        sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
-        sfdxTsConfig.compilerOptions.paths = sfdxTsConfig.compilerOptions.paths ?? {};
+        sfdxTsConfig.compilerOptions ??= { paths: {} };
+        sfdxTsConfig.compilerOptions.paths ??= {};
         // Update TypeScript path mappings to include component file paths.
         // This enables TypeScript to resolve LWC component imports (e.g., `c/myComponent`).
         // The loop mutates the config object by reference - changes are persisted when writeJsonSync is called.
@@ -316,7 +316,7 @@ export default class ComponentIndexer {
           const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
           // The assumption here is that sfdxTsConfig will not be modified by the user as
           // it is located in the .sfdx directory.
-          sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
+          sfdxTsConfig.compilerOptions ??= { paths: {} };
           sfdxTsConfig.compilerOptions.paths = await this.getTsConfigPathMapping();
 
           // Update the actual tsconfig file
@@ -358,7 +358,7 @@ export default class ComponentIndexer {
           if (!isWindowsAbsolute && !componentFilePath.startsWith('/') && !componentFilePath.startsWith('//')) {
             componentFilePath = normalizePath(`/${componentFilePath}`);
           }
-          files[componentName] = files[componentName] ?? [];
+          files[componentName] ??= [];
           if (!files[componentName].includes(componentFilePath)) {
             files[componentName].push(componentFilePath);
           }

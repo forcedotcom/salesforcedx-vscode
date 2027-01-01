@@ -670,8 +670,11 @@ export default [
     }
   },
   {
+    // These rules expect a JavaScript or TypeScript AST, not JSON or HTML.
+    files: ['**/*.{js,cjs,mjs,ts,mts,cts,tsx}'],
     rules: {
       'guard-for-in': 'warn',
+      'logical-assignment-operators': 'error',
       'no-prototype-builtins': 'warn',
       'no-useless-escape': 'warn'
     }

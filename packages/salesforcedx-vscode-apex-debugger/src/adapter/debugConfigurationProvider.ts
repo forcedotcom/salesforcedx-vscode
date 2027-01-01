@@ -31,9 +31,9 @@ class LanguageClientNotReady extends Schema.TaggedError<LanguageClientNotReady>(
 const applyDebugConfigDefaults = Effect.fn('ApexDebugger.applyDebugConfigDefaults')(
   (folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration) =>
     Effect.sync(() => {
-      config.name = config.name || nls.localize('config_name_text');
-      config.type = config.type || DEBUGGER_TYPE;
-      config.request = config.request || DEBUGGER_LAUNCH_TYPE;
+      config.name ||= nls.localize('config_name_text');
+      config.type ||= DEBUGGER_TYPE;
+      config.request ||= DEBUGGER_LAUNCH_TYPE;
       if (isUndefined(config.userIdFilter)) {
         config.userIdFilter = [];
       }
