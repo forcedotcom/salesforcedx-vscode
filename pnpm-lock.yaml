@@ -1063,9 +1063,6 @@ importers:
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
-      '@salesforce/vscode-service-provider':
-        specifier: ^1.5.0
-        version: 1.5.8
       '@salesforce/vscode-services':
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
