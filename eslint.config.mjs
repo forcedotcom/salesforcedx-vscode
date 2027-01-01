@@ -20,7 +20,6 @@ import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import eslintPluginBarrelFiles from 'eslint-plugin-barrel-files';
 import functional from 'eslint-plugin-functional';
 import eslintPluginWorkspaces from 'eslint-plugin-workspaces';
-import effectPlugin from '@effect/eslint-plugin';
 import eslintPluginEslintPlugin from 'eslint-plugin-eslint-plugin';
 import jsonPlugin from '@eslint/json';
 import { readFileSync } from 'node:fs';
@@ -162,8 +161,7 @@ export default [
       local: localPlugin,
       'barrel-files': eslintPluginBarrelFiles,
       functional: functional,
-      workspaces: eslintPluginWorkspaces,
-      effect: effectPlugin
+      workspaces: eslintPluginWorkspaces
     },
     rules: {
       'local/no-vscode-uri': 'error',
@@ -852,7 +850,6 @@ export default [
       '.github/actions/validate-issue/src/**/*.ts'
     ],
     rules: {
-      'effect/no-import-from-barrel-package': ['error', { packageNames: ['effect'] }],
       'barrel-files/avoid-barrel-files': 'error',
       'barrel-files/avoid-re-export-all': 'error',
       'functional/no-throw-statements': 'error',
@@ -913,20 +910,6 @@ export default [
     files: ['.github/actions/validate-issue/src/**/*.ts'],
     rules: {
       'no-restricted-imports': 'off'
-    }
-  },
-  {
-    // Enforce effect deep-imports (no barrel) on vscode-org + vscode-soql to keep esbuild tree-shaking (W-23443764).
-    // Only this rule — those packages aren't ready for the full functional/* set above.
-    // The extension-owned LWC source under salesforcedx-vscode-soql/src/soql-builder-ui is globally ignored,
-    // while the independent packages/soql-builder-ui workspace is intentionally enforced here.
-    files: [
-      'packages/salesforcedx-vscode-org/**/*.ts',
-      'packages/salesforcedx-vscode-soql/**/*.ts',
-      'packages/soql-builder-ui/**/*.ts'
-    ],
-    rules: {
-      'effect/no-import-from-barrel-package': ['error', { packageNames: ['effect'] }]
     }
   },
   {
@@ -1062,13 +1045,11 @@ export default [
       'local/no-vscode-show-text-document': 'off',
       // Tests set and restore process.env.ESBUILD_PLATFORM during setup and teardown.
       'local/no-inline-esbuild-platform': 'off',
-      // Deactivate import-order for tests to allow for mock-before-import
-      'effect/no-import-from-barrel-package': ['off'],
-
       // Tests may re-export fixtures / aggregate helpers
       'barrel-files/avoid-barrel-files': 'off',
       'barrel-files/avoid-re-export-all': 'off',
 
+      // Deactivate import-order for tests to allow for mock-before-import
       'import/order': 'off',
       'functional/no-throw-statements': 'off',
       'functional/no-try-statements': 'off',

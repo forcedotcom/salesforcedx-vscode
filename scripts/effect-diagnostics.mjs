@@ -6,19 +6,17 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'node:module';
 
 // Effect LS diagnostics ratchet.
-// Runs @effect/tsgo `diagnostics` on one package directory (argv),
-// then fails ONLY on findings whose rule name is listed in config/effect-diagnostics.json
-// `enforcedRules` (any severity). Everything else is reported informationally.
+// Runs Effect diagnostics on one package directory (argv),
+// then fails only on rules selected by config/effect-diagnostics.json (any severity).
 // Decoupled from the CLI exit code (which counts errors) so per-rule gating is uniform.
 // A CLI invocation that can't be parsed as JSON for any reason other than an empty-package
 // NoFilesToCheckError fails the gate — a broken run must never silently drop enforced findings.
-// Requires a compiled tree: cross-package imports resolve to `unknown` (TS2307) without
+// Type-aware rules require a compiled tree: cross-package imports resolve to `unknown` (TS2307) without
 // `out/*.d.ts`, spawning phantom findings — the wireit `dependencies: ["compile"]` guarantees it.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const cliPackage = require.resolve('@effect/tsgo/package.json');
-const cli = path.resolve(path.dirname(cliPackage), require(cliPackage).bin['effect-tsgo']);
+const languageServicePackage = require.resolve('@effect/language-service/package.json');
 const configPath = path.join(repoRoot, 'config', 'effect-diagnostics.json');
 
 const packageDirArg = process.argv[2];
@@ -30,46 +28,52 @@ if (packageDirArg === undefined) {
 const pkgDir = path.resolve(process.cwd(), packageDirArg);
 const name = path.basename(pkgDir);
 const tsconfig = path.join(pkgDir, process.argv[3] ?? 'tsconfig.json');
+const projectPath = path.relative(repoRoot, tsconfig).split(path.sep).join('/');
 
 const diagnosticsConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const enforceAllRules =
   (diagnosticsConfig.allRulesPackages?.includes(name) ?? false) ||
-  (diagnosticsConfig.allRulesProjects?.includes(path.relative(repoRoot, tsconfig).split(path.sep).join('/')) ?? false);
+  (diagnosticsConfig.allRulesProjects?.includes(projectPath) ?? false);
 // Derive rule names from the installed plugin so upgrades cannot silently leave new rules disabled.
 const enforcedRules = enforceAllRules
   ? Object.keys(
-      JSON.parse(fs.readFileSync(path.join(repoRoot, 'node_modules/@effect/language-service/schema.json'), 'utf8'))
-        .definitions.effectLanguageServicePluginDiagnosticSeverityDefinition.properties
+      JSON.parse(fs.readFileSync(path.join(path.dirname(languageServicePackage), 'schema.json'), 'utf8')).definitions
+        .effectLanguageServicePluginDiagnosticSeverityDefinition.properties
     )
-  : diagnosticsConfig.enforcedRules;
+  : (diagnosticsConfig.rulesByProject?.[projectPath] ?? diagnosticsConfig.enforcedRules);
 if (!Array.isArray(enforcedRules)) {
   console.error(
-    `config/effect-diagnostics.json: "enforcedRules" must be an array of rule names (got ${JSON.stringify(enforcedRules)})`
+    `config/effect-diagnostics.json: expected an array of rule names for ${projectPath} (got ${JSON.stringify(enforcedRules)})`
   );
   process.exit(1);
 }
-const enforcedSet = new Set(enforcedRules);
 // --lspconfig replaces the project's Effect plugin config; enable off-by-default rules
 // here without pinning them in tsconfig.common.json (which also affects editor/tsc).
-const { config: projectTsconfig, error: configError } = ts.parseConfigFileTextToJson(
-  tsconfig,
-  fs.readFileSync(tsconfig, 'utf8')
-);
-if (configError !== undefined) {
-  console.error(ts.flattenDiagnosticMessageText(configError.messageText, '\n'));
-  process.exit(1);
-}
-const projectDiagnosticSeverity = projectTsconfig.compilerOptions?.plugins?.find(
-  plugin => plugin.name === '@effect/language-service'
-)?.diagnosticSeverity;
-const ruleSeverities = Object.fromEntries(enforcedRules.map(name => [name, 'error']));
-const lspConfig = JSON.stringify({
-  diagnosticSeverity: enforceAllRules
-    ? { ...projectDiagnosticSeverity, ...ruleSeverities }
-    : { ...ruleSeverities, ...projectDiagnosticSeverity }
+const projectConfig = ts.getParsedCommandLineOfConfigFile(tsconfig, undefined, {
+  ...ts.sys,
+  onUnRecoverableConfigFileDiagnostic: error => {
+    console.error(ts.flattenDiagnosticMessageText(error.messageText, '\n'));
+    process.exit(1);
+  }
 });
+const projectPlugin = projectConfig?.options.plugins?.find(plugin => plugin.name === '@effect/language-service');
 
-// Per-package CLI budget: bound a hung/runaway invocation instead of hanging the whole CI job.
+// tsgo doesn't implement importFromBarrel. Its preferNamespaceImport also flags direct submodule imports.
+const barrelRule = 'importFromBarrel';
+const checks = [
+  {
+    manifest: require.resolve('@effect/tsgo/package.json'),
+    bin: 'effect-tsgo',
+    rules: enforcedRules.filter(rule => rule !== barrelRule)
+  },
+  {
+    manifest: languageServicePackage,
+    bin: 'effect-language-service',
+    rules: enforcedRules.filter(rule => rule === barrelRule)
+  }
+].filter(({ rules }) => rules.length > 0);
+
+// Bound each CLI invocation so it can't hang the CI job.
 const perPackageTimeoutMs = 5 * 60 * 1000;
 
 // Run the CLI; parse JSON.
@@ -77,7 +81,16 @@ const perPackageTimeoutMs = 5 * 60 * 1000;
 // - NoFilesToCheckError (a package with no analyzable files) -> benign skip.
 // - Anything else (crash, timeout, maxBuffer overflow, non-JSON output) -> hard failure
 //   that fails the gate, so a broken invocation can never silently drop enforced findings.
-const runPackage = () => {
+const runDiagnostics = ({ manifest, bin, rules }) => {
+  const cli = path.resolve(path.dirname(manifest), require(manifest).bin[bin]);
+  const ruleSet = new Set(rules);
+  const ruleSeverities = Object.fromEntries(rules.map(rule => [rule, 'error']));
+  const lspConfig = JSON.stringify({
+    ...projectPlugin,
+    diagnosticSeverity: enforceAllRules
+      ? { ...projectPlugin?.diagnosticSeverity, ...ruleSeverities }
+      : { ...ruleSeverities, ...projectPlugin?.diagnosticSeverity }
+  });
   const result = spawnSync(
     'node',
     [cli, 'diagnostics', '--project', tsconfig, '--format', 'json', '--lspconfig', lspConfig],
@@ -95,37 +108,36 @@ const runPackage = () => {
       return undefined;
     }
   })();
-  if (parsed !== undefined) return { name, diagnostics: parsed.diagnostics ?? [] };
+  if (parsed !== undefined) {
+    return {
+      violations: (parsed.diagnostics ?? []).filter(
+        d => ruleSet.has(d.name) && !(d.name === 'extendsNativeError' && /\.d\.[cm]?ts$/.test(d.file))
+      )
+    };
+  }
   const rawError = (result.stderr || result.stdout || '').trim();
   const benignSkip = result.error === undefined && rawError.includes('NoFilesToCheckError');
   return benignSkip
-    ? { name, skipped: true, reason: rawError.split('\n')[0] || 'NoFilesToCheckError' }
+    ? { bin, skipped: true, detail: rawError.split('\n')[0] || 'NoFilesToCheckError' }
     : {
-        name,
+        bin,
         failed: true,
         detail: rawError || (result.error ? `${result.error.code ?? result.error.message}` : `exit ${result.status}`)
       };
 };
 
-const result = runPackage();
-const skipped = result.skipped ? [result] : [];
-const failed = result.failed ? [result] : [];
-const violations =
-  result.skipped || result.failed
-    ? []
-    : result.diagnostics.filter(
-        d => enforcedSet.has(d.name) && !(d.name === 'extendsNativeError' && /\.d\.[cm]?ts$/.test(d.file))
-      );
+const results = checks.map(runDiagnostics);
+const skipped = results.filter(result => result.skipped);
+const failed = results.filter(result => result.failed);
+const violations = results.flatMap(result => result.violations ?? []);
 
 const isGithubActions = process.env.GITHUB_ACTIONS === 'true';
 
-skipped.forEach(r => console.log(`skip ${r.name}: ${r.reason}`));
+skipped.forEach(r => console.log(`skip ${name} (${r.bin}): ${r.detail}`));
 
 failed.forEach(r =>
   console.log(
-    isGithubActions
-      ? `::error::effect-diagnostics failed to run on ${r.name}: ${r.detail}`
-      : `FAIL ${r.name}: ${r.detail}`
+    isGithubActions ? `::error::${r.bin} failed to run on ${name}: ${r.detail}` : `FAIL ${name} (${r.bin}): ${r.detail}`
   )
 );
 
@@ -140,8 +152,10 @@ violations.forEach(d =>
 console.log(
   `${enforcedRules.length} rules enforced${enforcedRules.length > 0 ? ` (${enforcedRules.join(', ')})` : ''}`
 );
+const packageSkipped = Number(results.length > 0 && skipped.length === results.length);
+const packageFailed = Number(failed.length > 0);
 console.log(
-  `1 package checked, ${skipped.length} skipped, ${failed.length} failed, ${violations.length} enforced violation(s)`
+  `1 package checked, ${packageSkipped} skipped, ${packageFailed} failed, ${violations.length} enforced violation(s)`
 );
 
 process.exit(violations.length > 0 || failed.length > 0 ? 1 : 0);

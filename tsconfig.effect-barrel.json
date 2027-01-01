@@ -1,0 +1,23 @@
+{
+  // Files covered by the former ESLint rule that aren't in the CI diagnostics projects.
+  "extends": "./tsconfig.common.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": [
+    "packages/aura-typescript-plugin/vitest*.config.mts",
+    "packages/salesforcedx-aura-language-server/vitest*.config.mts",
+    "packages/salesforcedx-vscode-apex-log/vitest*.config.mts",
+    "packages/salesforcedx-vscode-lightning/vitest*.config.mts",
+    "packages/salesforcedx-vscode-services/vitest*.config.mts",
+    "packages/salesforcedx-vscode-apex-log/test/**/*.mts",
+    "packages/salesforcedx-vscode-services/scripts/**/*.mts",
+    "packages/salesforcedx-vscode-services/test/**/*.mts",
+    "packages/salesforcedx-vscode-soql/src/soql-builder-ui/lit/**/*.ts",
+    "packages/salesforcedx-vscode-soql/src/soql-builder-ui/modules/querybuilder/messages/i18n.ts",
+    "packages/salesforcedx-vscode-soql/src/soql-builder-ui/modules/querybuilder/services/globals.ts",
+    "packages/salesforcedx-vscode-soql/src/soql-builder-ui/modules/querybuilder/services/message/**/*.ts"
+  ]
+}

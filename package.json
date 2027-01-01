@@ -23,7 +23,6 @@
     "@actions/github": "^8.0.1",
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
-    "@effect/eslint-plugin": "^0.3.2",
     "@effect/language-service": "^0.87.5",
     "@effect/platform-node": "^4.2.1",
     "@effect/tsgo": "0.80.0",
@@ -110,6 +109,7 @@
     "timers-browserify": "2.0.12",
     "tsx": "4.22.4",
     "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-editor": "npm:typescript@6.0.3",
     "typescript-eslint": "^8.67.0",
     "util": "0.12.5",
     "vitest": "5.0.1",
@@ -748,6 +748,7 @@
       "dependencies": [
         "check:effect-diagnostics:scripts",
         "check:effect-diagnostics:github-actions",
+        "check:effect-diagnostics:barrel",
         "./packages/eslint-local-rules:check:effect-diagnostics",
         "./packages/eslint-local-rules:test",
         "./packages/salesforcedx-utils:check:effect-diagnostics",
@@ -815,6 +816,9 @@
         ".github/actions/validate-issue/src/**/*.ts"
       ],
       "output": []
+    },
+    "check:effect-diagnostics:barrel": {
+      "command": "node scripts/effect-diagnostics.mjs . tsconfig.effect-barrel.json"
     },
     "check:format:staged": {
       "command": "pretty-quick --staged"

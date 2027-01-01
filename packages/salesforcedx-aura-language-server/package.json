@@ -101,7 +101,8 @@
         "../../scripts/effect-diagnostics.mjs",
         "test/**/*.ts",
         "test/tsconfig.json",
-        "scripts/**/*.{mts,json}"
+        "scripts/**/*.{mts,json}",
+        "../../scripts/tsconfig.native.json"
       ],
       "output": []
     }

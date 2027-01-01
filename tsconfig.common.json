@@ -28,6 +28,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "diagnosticSeverity": {
           "floatingEffect": "error",
           "globalRandom": "error",
@@ -36,6 +37,7 @@
           "globalTimersInEffect": "error",
           "missedPipeableOpportunity": "error",
           "nestedEffectGenYield": "error",
+          "importFromBarrel": "error",
           "effectFnOpportunity": "warning"
         },
         "allowedDuplicatedPackages": ["effect", "@effect/opentelemetry"]
