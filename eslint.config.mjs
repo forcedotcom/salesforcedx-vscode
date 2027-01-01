@@ -197,6 +197,7 @@ export default [
       ],
       'local/no-effect-fn-wrapper': 'error',
       'local/inline-single-use-yield-binding': 'error',
+      'local/no-single-use-local-const': 'warn',
       'local/no-nested-effect-gen-catch-tags': 'error',
       'local/no-nested-effect-ternary': 'error',
       'local/require-effect-fn-span-name': 'error',

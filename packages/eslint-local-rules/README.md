@@ -214,6 +214,10 @@ yield* getInputs.pipe(Effect.flatMap(run));
 
 Unlike the Effect Language Service's `returnEffectInGen`, this rule handles a local bound to the *yielded value*, not an un-run `Effect` returned from a generator.
 
+### no-single-use-local-const
+
+Reports local `const` bindings with exactly one value read, including reads after intervening statements or inside a nested scope. Has no autofix. Runs alongside `inline-single-use-yield-binding`, which owns its existing `yield*` cases, and leaves unread bindings to `no-unused-vars`.
+
 ### no-nested-effect-gen-catch-tags
 
 Inside an `Effect.fn` generator, do not wrap a span in `Effect.gen` just so `.pipe` can attach `Effect.catchTags`. Pipe from that span's first Effect and keep `catchTags` on that pipe. `catchTags` after other `.pipe` steps is the same shape. An `Effect.gen` service body, an `Effect.gen` inside `Effect.fn` with no `catchTags`, and `Effect.catchTags` on a non-`Effect.gen` receiver stay allowed. The rule is AST-only: it matches an `Effect` identifier, the same way `no-effect-fn-wrapper` does.

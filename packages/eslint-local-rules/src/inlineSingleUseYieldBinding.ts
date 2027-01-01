@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import { RuleCreator } from '@typescript-eslint/utils/eslint-utils';
 
 /** Only direct, immediate uses; moving the yield across another evaluation changes execution order. */
@@ -32,6 +32,38 @@ const reportableUse = (statement: TSESTree.Statement, reference: TSESTree.Identi
   return value.arguments[0] === reference;
 };
 
+/** Match the declarations owned by the yield-specific rule. */
+export const findSingleUseYieldBinding = (node: TSESTree.VariableDeclaration, sourceCode: TSESLint.SourceCode) => {
+  if (node.kind !== 'const' || node.declarations.length !== 1) return;
+  const declarator = node.declarations[0];
+  const { id, init } = declarator;
+  if (
+    id.type !== AST_NODE_TYPES.Identifier ||
+    init?.type !== AST_NODE_TYPES.YieldExpression ||
+    !init.delegate ||
+    !init.argument
+  )
+    return;
+  const parent = node.parent;
+  const statements =
+    parent.type === AST_NODE_TYPES.BlockStatement
+      ? parent.body
+      : parent.type === AST_NODE_TYPES.SwitchCase
+        ? parent.consequent
+        : undefined;
+  if (!statements) return;
+  const next = statements[statements.indexOf(node) + 1];
+  if (!next) return;
+
+  const variable = sourceCode.getDeclaredVariables(declarator).find(v => v.name === id.name);
+  const references = variable?.references.filter(ref => !ref.init) ?? [];
+  if (references.length !== 1 || !references[0].isRead() || references[0].isWrite()) return;
+  const reference = references[0].identifier;
+  if (reference.type !== AST_NODE_TYPES.Identifier || !reportableUse(next, reference)) return;
+
+  return { init, next, reference };
+};
+
 export const inlineSingleUseYieldBinding = RuleCreator.withoutDocs({
   meta: {
     type: 'suggestion',
@@ -46,35 +78,10 @@ export const inlineSingleUseYieldBinding = RuleCreator.withoutDocs({
   defaultOptions: [],
   create: context => ({
     VariableDeclaration: (node: TSESTree.VariableDeclaration): void => {
-      if (node.kind !== 'const' || node.declarations.length !== 1) return;
-      const declarator = node.declarations[0];
-      const { id, init } = declarator;
-      if (
-        id.type !== AST_NODE_TYPES.Identifier ||
-        init?.type !== AST_NODE_TYPES.YieldExpression ||
-        !init.delegate ||
-        !init.argument
-      )
-        return;
-      const parent = node.parent;
-      const statements =
-        parent.type === AST_NODE_TYPES.BlockStatement
-          ? parent.body
-          : parent.type === AST_NODE_TYPES.SwitchCase
-            ? parent.consequent
-            : undefined;
-      if (!statements) return;
-      const next = statements[statements.indexOf(node) + 1];
-      if (!next) return;
-
-      const variable = context.sourceCode.getDeclaredVariables(declarator).find(v => v.name === id.name);
-      const references = variable?.references.filter(ref => !ref.init) ?? [];
-      if (references.length !== 1 || !references[0].isRead() || references[0].isWrite()) return;
-      const reference = references[0].identifier;
-      if (reference.type !== AST_NODE_TYPES.Identifier) return;
-      if (!reportableUse(next, reference)) return;
-
       const sourceCode = context.sourceCode;
+      const match = findSingleUseYieldBinding(node, sourceCode);
+      if (!match) return;
+      const { init, next, reference } = match;
       const hasCommentOutsideInitializer = sourceCode
         .getAllComments()
         .some(
