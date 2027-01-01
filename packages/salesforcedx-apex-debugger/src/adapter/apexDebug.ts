@@ -622,7 +622,16 @@ export class ApexDebug extends LoggingDebugSession {
       }
 
       const apiVersion = await runtime.runPromise(getDebuggerApiVersion());
-      const isStreamingConnected = await this.connectStreaming();
+      let streamingFailed = false;
+      const isStreamingConnected = await this.connectStreaming(message => {
+        if (!response.success) {
+          streamingFailed = true;
+          response.message = message;
+        } else if (this.mySessionService.isConnected()) {
+          this.clearIdleTimers();
+          this.sendEvent(new TerminatedEvent());
+        }
+      });
       if (!isStreamingConnected) {
         return this.sendResponse(response);
       }
@@ -636,12 +645,18 @@ export class ApexDebug extends LoggingDebugSession {
       if (Option.isSome(apiVersion)) {
         this.toolingSession = withToolingApiVersion(apiVersion.value)(this.toolingSession);
       }
+      if (streamingFailed) {
+        return this.sendResponse(response);
+      }
       const sessionId = await this.mySessionService
         .withUserFilter(toCommaSeparatedString(args.userIdFilter))
         .withEntryFilter(args.entryPointFilter)
         .withRequestFilter(toCommaSeparatedString(args.requestTypeFilter))
         .start(this.toolingSession);
-      if (this.mySessionService.isConnected()) {
+      if (streamingFailed) {
+        // Streaming failed while the Tooling API was creating the session.
+        await this.mySessionService.stop(this.toolingSession, sessionId);
+      } else if (this.mySessionService.isConnected()) {
         response.success = true;
         this.printToDebugConsole(nls.localize('session_started_text', sessionId));
         // telemetry for the case where the ISV debugger started successfully
@@ -1297,11 +1312,15 @@ export class ApexDebug extends LoggingDebugSession {
     }
   }
 
-  private async connectStreaming(): Promise<boolean> {
+  private async connectStreaming(onError: (message: string) => void): Promise<boolean> {
     return this.myStreamingService.subscribe(this.requestConfig, {
       connected: channel => this.printToDebugConsole(nls.localize('streaming_connected_text', channel)),
       disconnected: channel => this.printToDebugConsole(nls.localize('streaming_disconnected_text', channel)),
-      error: reason => this.errorToDebugConsole(`${nls.localize('streaming_error_text')}: ${reason}`),
+      error: reason => {
+        const message = `${nls.localize('streaming_error_text')}: ${reason}`;
+        this.errorToDebugConsole(message);
+        onError(message);
+      },
       acceptsMessage: message => this.acceptsEvent(message),
       message: message => this.dispatchEvent(message)
     });
