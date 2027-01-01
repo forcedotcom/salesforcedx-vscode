@@ -25,9 +25,7 @@ export const messages: Partial<Record<MessageKey, string>> = {
   session_terminated_text: 'ID %s のApex デバッガセッションを終了しました。',
   streaming_connected_text: 'Streaming API のチャネル %s に接続しました。',
   streaming_disconnected_text: 'Streaming API のチャネル %s から切断しました。',
-  streaming_handshake_error_text: 'Streaming API のハンドシェイクが次のエラーで失敗しました。',
-  streaming_handshake_timeout_text:
-    'Streaming API のハンドシェイクがソケットのタイムアウトで失敗しました。接続を確認し、再実行してください。',
+  streaming_error_text: 'Streaming API への接続に失敗しました',
   hotswap_warn_text:
     'Apex デバッガセッションの間に Apex クラスやトリガを修正することはできません。デバッグ完了後に変更を保存してください。',
   created_exception_breakpoint_text: '%s にブレークポイント例外を作成しました。',

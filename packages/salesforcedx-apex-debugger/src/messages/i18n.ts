@@ -25,9 +25,7 @@ export const messages = {
   session_terminated_text: 'Apex Debugger session terminated with ID %s.',
   streaming_connected_text: 'Connected to Streaming API channel %s.',
   streaming_disconnected_text: 'Disconnected from Streaming API channel %s.',
-  streaming_handshake_error_text: 'Streaming API handshake failed with the following error',
-  streaming_handshake_timeout_text:
-    'Streaming API handshake failed due to a socket timeout. Check your connection and try again.',
+  streaming_error_text: 'Streaming API connection failed',
   hotswap_warn_text:
     "You can't modify Apex classes or triggers during an Apex Debugger session. Save your changes after you're done debugging.",
   created_exception_breakpoint_text: 'Created exception breakpoint for %s.',
