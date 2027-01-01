@@ -145,6 +145,8 @@ test('Update Checkpoints in Org: shows error when more than 5 checkpoints are en
         await openFileByName(page, `${className}.cls`);
         const editor = page.locator(`${EDITOR_WITH_URI}[data-uri$="${className}.cls"]`);
         await editor.waitFor({ state: 'visible', timeout: 15_000 });
+        // The command palette contribution requires the active editor to be recognized as Apex.
+        await expect(page.getByRole('button', { name: /Apex-LS-TS Server Ready/ })).toBeVisible({ timeout: 120_000 });
 
         // Click the `return acct;` line then toggle checkpoint
         const returnLine = editor.locator('.view-line').filter({ hasText: 'return acct;' }).first();

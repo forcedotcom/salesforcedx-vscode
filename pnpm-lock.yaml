@@ -739,9 +739,6 @@ importers:
       effect:
         specifier: ^4.2.2
         version: 4.2.2
-      faye:
-        specifier: 1.4.1
-        version: 1.4.1
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0

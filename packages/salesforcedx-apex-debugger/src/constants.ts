@@ -23,7 +23,6 @@ export const SF_CONFIG_ISV_DEBUGGER_URL = 'org-isv-debugger-url';
 // used within this package only
 export const CLIENT_ID = 'sfdx-vscode';
 export const DEFAULT_CONNECTION_TIMEOUT_MS = 20_000;
-export const DEFAULT_STREAMING_TIMEOUT_MS = 14_400;
 export const DEFAULT_LOCK_TIMEOUT_MS = 10_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 1_200_000;
 export const DEFAULT_IDLE_WARN1_MS = 600_000;
