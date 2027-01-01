@@ -72,6 +72,29 @@ beforeAll(() => {
 });
 
 describe('LWCWorkspaceContext', () => {
+  it.each(['lwc', 'aura'] as const)('discovers the other namespace when the %s search fails', async namespace => {
+    const sendRequest = findFilesConnection.sendRequest;
+    const search = vi
+      .spyOn(findFilesConnection, 'sendRequest')
+      .mockImplementation((method, params) =>
+        params.pattern?.includes(namespace) ? Promise.resolve({ error: 'Search failed' }) : sendRequest(method, params)
+      );
+    try {
+      const context = new LWCWorkspaceContext(SFDX_WORKSPACE_ROOT, sfdxFileSystemAccessor);
+      context.initialize('SFDX');
+      const lwcFile = join(FORCE_APP_ROOT, 'lwc', 'hello_world', 'hello_world.js');
+      const auraDocument = await readAsTextDocument(
+        join(FORCE_APP_ROOT, 'aura', 'wireLdsCmp', 'wireLdsCmp.cmp'),
+        sfdxFileSystemAccessor
+      );
+
+      expect(await context.isFileInsideModulesRoots(lwcFile)).toBe(namespace !== 'lwc');
+      expect(await context.isAuraMarkup(auraDocument)).toBe(namespace !== 'aura');
+    } finally {
+      search.mockRestore();
+    }
+  });
+
   it('isLWCJavascript()', async () => {
     const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
     context.initialize('SFDX');

@@ -245,39 +245,36 @@ export default class ComponentIndexer {
     );
   }
 
-  public async insertSfdxTsConfigPath(filePaths: string[]): Promise<void> {
+  public insertSfdxTsConfigPath(filePaths: string[]) {
     // LspFileSystemAccessor.normalizePath() handles all normalization (unixify + drive letter case)
     const sfdxTsConfigPath = path.join(this.workspaceRoot, '.sfdx', 'tsconfig.sfdx.json');
 
-    const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
-
-    if (fileExists) {
-      await Effect.gen({ self: this }, function* () {
-        const sfdxTsConfig: SfdxTsConfig = yield* Effect.tryPromise(() =>
-          readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor)
-        );
-        const compilerOptions = (sfdxTsConfig.compilerOptions ??= { paths: {} });
-        const configPaths = (compilerOptions.paths ??= {});
-        // Update TypeScript path mappings to resolve LWC component imports (e.g., `c/myComponent`).
-        filePaths.forEach(filePath => {
-          const { dir, name: fileName } = path.parse(filePath);
-          const componentFilePath = toTsConfigComponentPath(dir, fileName);
-          const paths = (configPaths[`c/${fileName}`] ??= []);
-          if (!paths.includes(componentFilePath)) {
-            paths.push(componentFilePath);
-          }
-        });
-        yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 4));
-      }).pipe(
-        Effect.catchCause(cause =>
-          Effect.sync(() => {
-            const error = Cause.squash(cause);
-            Logger.error(Cause.isUnknownError(error) ? error.cause : error);
-          })
-        ),
-        Effect.runPromise
+    return Effect.gen({ self: this }, function* () {
+      const sfdxTsConfig: SfdxTsConfig = yield* Effect.tryPromise(() =>
+        readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor)
       );
-    }
+      const compilerOptions = (sfdxTsConfig.compilerOptions ??= { paths: {} });
+      const configPaths = (compilerOptions.paths ??= {});
+      // Update TypeScript path mappings to resolve LWC component imports (e.g., `c/myComponent`).
+      filePaths.forEach(filePath => {
+        const { dir, name: fileName } = path.parse(filePath);
+        const componentFilePath = toTsConfigComponentPath(dir, fileName);
+        const paths = (configPaths[`c/${fileName}`] ??= []);
+        if (!paths.includes(componentFilePath)) {
+          paths.push(componentFilePath);
+        }
+      });
+      yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 4));
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+        })
+      ),
+      Effect.when(Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxTsConfigPath))),
+      Effect.asVoid
+    );
   }
 
   // This is a temporary solution to enable automated LWC module resolution for TypeScript modules.
@@ -285,36 +282,34 @@ export default class ComponentIndexer {
   // TODO: Once the LWC custom module resolution plugin has been developed in the language server
   // this can be removed.
   public async updateSfdxTsConfigPath(_connection?: Connection): Promise<void> {
+    await this.refreshSfdxTsConfigPath().pipe(Effect.runPromise);
+  }
+
+  public refreshSfdxTsConfigPath() {
     const sfdxTsConfigPath = path.join(this.workspaceRoot, '.sfdx', 'tsconfig.sfdx.json');
 
-    const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
+    return Effect.gen({ self: this }, function* () {
+      const content = yield* Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(sfdxTsConfigPath));
+      if (content) {
+        const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
+        // The assumption here is that sfdxTsConfig will not be modified by the user as
+        // it is located in the .sfdx directory.
+        sfdxTsConfig.compilerOptions ??= { paths: {} };
+        sfdxTsConfig.compilerOptions.paths = yield* Effect.tryPromise(() => this.getTsConfigPathMapping());
 
-    if (fileExists) {
-      await Effect.gen({ self: this }, function* () {
-        const content = yield* Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(sfdxTsConfigPath));
-        if (content) {
-          const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
-          // The assumption here is that sfdxTsConfig will not be modified by the user as
-          // it is located in the .sfdx directory.
-          sfdxTsConfig.compilerOptions ??= { paths: {} };
-          sfdxTsConfig.compilerOptions.paths = yield* Effect.tryPromise(() => this.getTsConfigPathMapping());
-
-          // Update the actual tsconfig file
-          yield* this.fileSystemAccessor.updateFileContentEffect(
-            sfdxTsConfigPath,
-            JSON.stringify(sfdxTsConfig, null, 2)
-          );
-        }
-      }).pipe(
-        Effect.catchCause(cause =>
-          Effect.sync(() => {
-            const error = Cause.squash(cause);
-            Logger.error(Cause.isUnknownError(error) ? error.cause : error);
-          })
-        ),
-        Effect.runPromise
-      );
-    }
+        // Update the actual tsconfig file
+        yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 2));
+      }
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+        })
+      ),
+      Effect.when(Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxTsConfigPath))),
+      Effect.asVoid
+    );
   }
 
   // visible for testing

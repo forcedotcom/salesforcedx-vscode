@@ -105,7 +105,7 @@ export const findDynamicContent = (text: string, offset: number): string | null 
 const isLWCWatchedDirectory = (context: LWCWorkspaceContext, uri: string) =>
   Effect.tryPromise(() => context.isFileInsideModulesRoots(toResolvedPath(uri)));
 
-const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]): Promise<boolean> =>
+const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]) =>
   Effect.findFirst(changes, event =>
     isLWCWatchedDirectory(context, event.uri).pipe(
       Effect.map(insideLwcWatchedDirectory => {
@@ -120,7 +120,7 @@ const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, change
         );
       })
     )
-  ).pipe(Effect.map(Option.isSome), Effect.runPromise);
+  ).pipe(Effect.map(Option.isSome));
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
 
@@ -158,7 +158,9 @@ export class LwcServer {
     this.connection.onHover(params => this.onHover(params));
     this.connection.onShutdown(() => this.onShutdown());
     this.connection.onDefinition(params => this.onDefinition(params));
-    this.connection.onDidChangeWatchedFiles(params => void this.onDidChangeWatchedFiles(params));
+    this.connection.onDidChangeWatchedFiles(params => {
+      this.updateWatchedFiles(params).pipe(Effect.runFork);
+    });
     this.workspaceType = 'UNKNOWN';
     this.documents.listen(this.connection);
   }
@@ -426,8 +428,13 @@ export class LwcServer {
 
   // TODO: Once the LWC custom module resolution plugin has been developed in the language server
   // this can be removed.
-  public async onDidChangeWatchedFiles(changeEvent: DidChangeWatchedFilesParams): Promise<void> {
-    if (this.context.type === 'SFDX') {
+  public onDidChangeWatchedFiles(changeEvent: DidChangeWatchedFilesParams): Promise<void> {
+    return this.updateWatchedFiles(changeEvent).pipe(Effect.runPromise);
+  }
+
+  private updateWatchedFiles(changeEvent: DidChangeWatchedFilesParams) {
+    return Effect.gen({ self: this }, function* () {
+      if (this.context.type !== 'SFDX') return;
       const { changes } = changeEvent;
 
       // The first bundle can create an LWC root after initial discovery cached no roots.
@@ -439,12 +446,12 @@ export class LwcServer {
       const lwcRootCreated = changes.some(
         event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
       );
-      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, changes);
+      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, changes);
 
       const newBundleJsPaths =
         lwcRootCreated || lwcDeleted
           ? []
-          : await Effect.forEach(changes, event =>
+          : yield* Effect.forEach(changes, event =>
               isLWCWatchedDirectory(this.context, event.uri).pipe(
                 Effect.map(insideLwcWatchedDirectory => {
                   if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
@@ -457,39 +464,26 @@ export class LwcServer {
                     : undefined;
                 })
               )
-            ).pipe(
-              Effect.map(paths => paths.filter(isNotUndefined)),
-              Effect.runPromise
-            );
+            ).pipe(Effect.map(paths => paths.filter(isNotUndefined)));
 
       const shouldRefreshComponentIndex = lwcRootCreated || lwcDeleted || newBundleJsPaths.length > 0;
 
-      const updatePathMapping = await Effect.tryPromise(async () => {
-        const hasTsEnabled = await this.isTsSupportEnabled();
-        if (hasTsEnabled) {
-          if (lwcRootCreated) {
-            this.context.updateNamespaceRootTypeCache();
-            if (this.componentIndexer) {
-              await this.componentIndexer.updateSfdxTsConfigPath(this.connection);
-            }
-          } else if (lwcDeleted) {
-            if (this.componentIndexer) {
-              await this.componentIndexer.updateSfdxTsConfigPath(this.connection);
-            }
-          } else if (newBundleJsPaths.length > 0 && this.componentIndexer) {
-            await this.componentIndexer.insertSfdxTsConfigPath(newBundleJsPaths);
-          }
-        }
-      }).pipe(Effect.result, Effect.runPromise);
-      if (Result.isFailure(updatePathMapping)) {
-        await this.connection.sendNotification(ShowMessageNotification.type, {
-          type: MessageType.Error,
-          message: `Error updating tsconfig.sfdx.json path mapping: ${getErrorMessage(updatePathMapping.failure.cause)}`
-        });
-      }
+      yield* Effect.tryPromise(() => this.isTsSupportEnabled()).pipe(
+        Effect.flatMap(hasTsEnabled => {
+          if (!hasTsEnabled) return Effect.void;
+          if (lwcRootCreated) this.context.updateNamespaceRootTypeCache();
+          if (!this.componentIndexer) return Effect.void;
+          if (lwcRootCreated || lwcDeleted) return this.componentIndexer.refreshSfdxTsConfigPath();
+          return newBundleJsPaths.length > 0
+            ? this.componentIndexer.insertSfdxTsConfigPath(newBundleJsPaths)
+            : Effect.void;
+        }),
+        Effect.catchCause(cause => this.notifyWatchedFileError('updating tsconfig.sfdx.json path mapping', cause))
+      );
 
       if (shouldRefreshComponentIndex && this.componentIndexer) {
-        await this.componentIndexer.init();
+        const componentIndexer = this.componentIndexer;
+        yield* Effect.tryPromise(() => componentIndexer.init());
       }
 
       if (this.typingIndexerData) {
@@ -507,7 +501,7 @@ export class LwcServer {
           e => e.type === FileChangeType.Created && e.uri.includes('/lwc/') && e.uri.endsWith('.js-meta.xml')
         );
         const typingIndexerData = this.typingIndexerData;
-        const updateTypings = await Effect.tryPromise(async () => {
+        yield* Effect.tryPromise(async () => {
           if (hasMetaChange) {
             await createNewMetaTypings(typingIndexerData);
             await deleteStaleMetaTypings(typingIndexerData);
@@ -515,15 +509,19 @@ export class LwcServer {
           if (hasLabelChange || hasNewLwcBundleMetaCreated) {
             await saveCustomLabelTypings(typingIndexerData);
           }
-        }).pipe(Effect.result, Effect.runPromise);
-        if (Result.isFailure(updateTypings)) {
-          await this.connection.sendNotification(ShowMessageNotification.type, {
-            type: MessageType.Error,
-            message: `Error updating typings: ${getErrorMessage(updateTypings.failure.cause)}`
-          });
-        }
+        }).pipe(Effect.catchCause(cause => this.notifyWatchedFileError('updating typings', cause)));
       }
-    }
+    });
+  }
+
+  private notifyWatchedFileError(operation: string, cause: Cause.Cause<unknown>) {
+    const error = Cause.squash(cause);
+    return Effect.tryPromise(() =>
+      this.connection.sendNotification(ShowMessageNotification.type, {
+        type: MessageType.Error,
+        message: `Error ${operation}: ${getErrorMessage(Cause.isUnknownError(error) ? error.cause : error)}`
+      })
+    );
   }
 
   public async onDidSave(change: TextDocumentChangeEvent<TextDocument>): Promise<void> {
@@ -597,10 +595,13 @@ export class LwcServer {
               const script =
                 this.documents.get(uri.replace(/\.html$/, '.js')) ?? this.documents.get(uri.replace(/\.html$/, '.ts'));
               if (script) {
-                const memberLocation = javascriptCompileDocument(script).metadata?.classMembers?.find(
-                  member => member.name === cursorInfo.name
-                )?.loc;
-                return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+                const metadata = Result.try(() => javascriptCompileDocument(script)).pipe(
+                  Result.getOrUndefined
+                )?.metadata;
+                if (metadata) {
+                  const memberLocation = metadata.classMembers?.find(member => member.name === cursorInfo.name)?.loc;
+                  return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+                }
               }
               if (!this.componentIndexer) {
                 Logger.warn('[onDefinition] Component indexer not available');

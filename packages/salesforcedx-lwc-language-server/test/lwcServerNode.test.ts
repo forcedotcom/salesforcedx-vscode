@@ -58,6 +58,8 @@ import {
   type InitializeParams,
   type Location,
   type MarkupContent,
+  MessageType,
+  ShowMessageNotification,
   type TextDocumentPositionParams,
   TextDocumentSyncKind
 } from 'vscode-languageserver';
@@ -631,6 +633,35 @@ describe('lwcServerNode', () => {
         expect(location.range.start.character).toBe(4);
       });
 
+      it.each([
+        ['cannot compile', 'export default class {', true],
+        [
+          'no longer declares the member',
+          "import { LightningElement } from 'lwc';\nexport default class Todo extends LightningElement {}",
+          false
+        ]
+      ])('uses indexed metadata only if the open script %s', async (_scenario, source, expectIndexedLocation) => {
+        await server.onInitialize(initializeParams);
+        await server.componentIndexer.init();
+        const params = { textDocument: { uri }, position: { line: 19, character: 40 } };
+        const indexedLocations = await server.onDefinition(params);
+        expect(indexedLocations).toHaveLength(1);
+
+        const lookupOpenDocument = server.documents.get.bind(server.documents);
+        const lookup = vi
+          .spyOn(server.documents, 'get')
+          .mockImplementation(documentUri =>
+            documentUri === jsUri
+              ? TextDocument.create(jsUri, 'javascript', 2, source)
+              : lookupOpenDocument(documentUri)
+          );
+        try {
+          expect(await server.onDefinition(params)).toEqual(expectIndexedLocation ? indexedLocations : []);
+        } finally {
+          lookup.mockRestore();
+        }
+      });
+
       it('returns the Location of an (`@api`) classMember from the html attribute', async () => {
         const params: TextDocumentPositionParams = {
           textDocument: { uri },
@@ -1152,6 +1183,29 @@ describe('lwcServerNode', () => {
         changes: [{ uri: jsUri, type: FileChangeType.Created }]
       });
 
+      expect(testServer.componentIndexer.findTagByURI(jsUri)?.file).toBe(normalizePath(jsFilename));
+    });
+
+    it('notifies about a path mapping failure and still refreshes the component index', async () => {
+      const testServer = createNodeServer();
+      testServer.fileSystemAccessor = sfdxFileSystemAccessor;
+      await testServer.onInitialize(initializeParams);
+      await setupServerForTest([], testServer);
+      vi.mocked(testServer.connection.sendNotification).mockResolvedValue(undefined);
+      vi.spyOn(testServer, 'isTsSupportEnabled').mockResolvedValueOnce(true);
+      vi.spyOn(testServer.componentIndexer, 'refreshSfdxTsConfigPath').mockReturnValueOnce(
+        Effect.tryPromise(() => Promise.reject(new Error('path mapping unavailable')))
+      );
+      testServer.componentIndexer.tags.clear();
+
+      await testServer.onDidChangeWatchedFiles({
+        changes: [{ uri: URI.file(path.dirname(path.dirname(jsFilename))).toString(), type: FileChangeType.Created }]
+      });
+
+      expect(testServer.connection.sendNotification).toHaveBeenCalledWith(ShowMessageNotification.type, {
+        type: MessageType.Error,
+        message: 'Error updating tsconfig.sfdx.json path mapping: path mapping unavailable'
+      });
       expect(testServer.componentIndexer.findTagByURI(jsUri)?.file).toBe(normalizePath(jsFilename));
     });
 
