@@ -12,6 +12,7 @@ import '@vscode-elements/elements/dist/vscode-option/index.js';
 import '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import { html, LitElement, nothing, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { queryAll } from 'lit/decorators/query-all.js';
@@ -63,7 +64,7 @@ const isWhereOperator = (operator: WhereExpressionOperator | undefined): operato
 
 const shouldReduceFor = (operator: WhereExpressionOperator | undefined, connector: WhereOperator): boolean =>
   operator !== '(' &&
-  operator !== undefined &&
+  isNotUndefined(operator) &&
   (operator === 'NOT' || (isWhereOperator(operator) && precedence(operator) >= precedence(connector)));
 
 const blankDraft = (index: number): Draft => ({
@@ -170,7 +171,7 @@ export class SoqlWhereElement extends LitElement {
 
   protected override render() {
     const last = this.drafts.at(-1);
-    const canAdd = last === undefined || this.validate(last)._tag === 'Valid';
+    const canAdd = isUndefined(last) || this.validate(last)._tag === 'Valid';
     return html`
       <fieldset class="where-editor" ?disabled=${this.isLoading} aria-label=${this.labels.filter}>
         <legend>${this.labels.filter}</legend>
@@ -187,7 +188,7 @@ export class SoqlWhereElement extends LitElement {
               : nothing}`
         )}
         ${this.isDirty
-          ? html`<vscode-button type="button" ?disabled=${this.rootFromDrafts() === undefined} @click=${this.saveFilter}
+          ? html`<vscode-button type="button" ?disabled=${isUndefined(this.rootFromDrafts())} @click=${this.saveFilter}
               >${this.labels.saveFilter}</vscode-button
             >`
           : nothing}
@@ -235,7 +236,7 @@ export class SoqlWhereElement extends LitElement {
           data-where-select="field"
           .value=${draft.fieldName}
           label=${this.labels.field}
-          .invalid=${criteriaError !== undefined}
+          .invalid=${isNotUndefined(criteriaError)}
           ?disabled=${this.isLoading}
           .options=${this.fieldOptions(draft.fieldName).map(field => ({
             label: field.name === field.label ? field.name : `${field.name} — ${field.label}`,
@@ -251,14 +252,14 @@ export class SoqlWhereElement extends LitElement {
           data-where-select="operator"
           .value=${draft.operator}
           label=${this.labels.operator}
-          .invalid=${operatorError !== undefined}
+          .invalid=${isNotUndefined(operatorError)}
           @change=${(event: Event) => this.changeOperator(draft.index, event)}
         >
           ${whereOperatorOptions.map(
             option => html`<vscode-option value=${option.value}>${option.displayValue}</vscode-option>`
           )}
         </vscode-single-select>
-        ${operatorError === undefined
+        ${isUndefined(operatorError)
           ? nothing
           : html`<span class="validation-error" role="alert">${operatorError}</span>`}
       </label>
@@ -268,13 +269,13 @@ export class SoqlWhereElement extends LitElement {
           class="where-value"
           .value=${draft.value}
           label=${this.labels.value}
-          .invalid=${criteriaError !== undefined}
+          .invalid=${isNotUndefined(criteriaError)}
           @input=${(event: Event) => this.changeValue(draft.index, event)}
           @change=${(event: Event) => this.changeValue(draft.index, event)}
           @keyup=${(event: Event) => this.changeValue(draft.index, event)}
           @paste=${(event: Event) => this.changeValue(draft.index, event)}
         ></vscode-textfield>
-        ${criteriaError === undefined
+        ${isUndefined(criteriaError)
           ? nothing
           : html`<span class="validation-error" role="alert">${criteriaError}</span>`}
       </label>
@@ -514,7 +515,7 @@ export class SoqlWhereElement extends LitElement {
   }
 
   private cancelPendingInput(): void {
-    if (this.inputFiber !== undefined) Effect.runFork(this.inputFiber.pipe(Fiber.interrupt));
+    if (isNotUndefined(this.inputFiber)) Effect.runFork(this.inputFiber.pipe(Fiber.interrupt));
     this.inputFiber = undefined;
   }
 }

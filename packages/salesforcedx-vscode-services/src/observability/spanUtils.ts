@@ -61,7 +61,7 @@ export const telemetrySpanDuration = (span: ReadableSpan): number => {
     measurements.startupTime ??
     measurements.extensionActivationTime ??
     measurements.duration;
-  return candidate !== undefined && candidate > 0 ? candidate : 0;
+  return isNotUndefined(candidate) && candidate > 0 ? candidate : 0;
 };
 
 export const getExtensionNameAndVersionAttributes = (

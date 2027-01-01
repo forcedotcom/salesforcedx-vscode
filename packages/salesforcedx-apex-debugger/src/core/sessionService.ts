@@ -8,6 +8,7 @@
 import { type SalesforceId } from '@salesforce/effect-schemas/branded';
 import { create, type Session, update } from '@salesforce/sf-core';
 import * as Effect from 'effect/Effect';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 
 const SessionIdPrefix = Schema.String.check(Schema.isStartingWith('07a'));
@@ -39,7 +40,7 @@ export class SessionService {
   }
 
   public isConnected(): boolean {
-    return this.sessionId !== undefined;
+    return isNotUndefined(this.sessionId);
   }
 
   public getSessionId(): SalesforceId | undefined {

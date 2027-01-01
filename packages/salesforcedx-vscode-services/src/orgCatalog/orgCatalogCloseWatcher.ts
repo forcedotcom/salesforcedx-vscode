@@ -8,6 +8,7 @@ import { ChannelService, TargetOrgRef, type OrgId } from '@salesforce/vscode-ser
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import { OrgCatalogState } from './orgCatalogState.js';
@@ -26,7 +27,7 @@ export const flushPreviousOrgOnChanges = <E, R>(
         yield* appendToChannel(
           `Target org changed to ${newOrgId ?? '<NOT SET>'}${previousOrgId ? `; closing previous org ${previousOrgId}` : ''}`
         );
-        if (previousOrgId !== undefined && previousOrgId !== newOrgId) {
+        if (isNotUndefined(previousOrgId) && previousOrgId !== newOrgId) {
           yield* Effect.gen(function* () {
             yield* Effect.logInfo('Closing org catalog', { orgId: previousOrgId });
             yield* flushOrg(previousOrgId);

@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { nls } from '../messages';
 
@@ -26,7 +27,7 @@ export const toOrgBrowserFilePresence = (
   workspacePresenceAvailable: boolean | undefined
 ): OrgBrowserFilePresence | undefined => {
   if (workspacePresenceAvailable === false) return 'unknown';
-  if (inWorkspace === undefined) return undefined;
+  if (isUndefined(inWorkspace)) return undefined;
   return inWorkspace ? 'present' : 'absent';
 };
 
@@ -77,7 +78,7 @@ export class OrgBrowserTreeItem extends vscode.TreeItem {
     this.filePresence = inputs.filePresence;
     this.orgPresent = inputs.orgPresent;
 
-    if (inputs.filePresence !== undefined) {
+    if (isNotUndefined(inputs.filePresence)) {
       this.iconPath = getIconPath(inputs.filePresence);
     }
 

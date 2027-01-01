@@ -22,6 +22,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import { isUndefined } from 'effect/Predicate';
 import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Semaphore from 'effect/Semaphore';
@@ -67,7 +68,7 @@ const readVsCodeTestWebDiskRootMarker = Effect.promise(async (): Promise<string 
   return Promise.resolve(
     vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder.uri, '.vscode', 'vscode-extension-test-disk-root.txt'))
   ).then(
-    buffer => (buffer === undefined ? undefined : Buffer.from(buffer).toString('utf8').trim() || undefined),
+    buffer => (isUndefined(buffer) ? undefined : Buffer.from(buffer).toString('utf8').trim() || undefined),
     () => undefined
   );
 }).pipe(Effect.withSpan('readVsCodeTestWebDiskRootMarker'));

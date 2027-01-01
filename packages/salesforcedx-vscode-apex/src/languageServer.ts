@@ -10,7 +10,7 @@ import * as Config from 'effect/Config';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
-import { isNotNullish, isNotUndefined, isNumber } from 'effect/Predicate';
+import { isNotNullish, isNotUndefined, isNumber, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
@@ -306,7 +306,7 @@ const provideCodeLenses = async (
       }
     });
   }
-  return rewritten === undefined ? undefined : dropLsAnonymousApexExecuteLenses(rewritten);
+  return isUndefined(rewritten) ? undefined : dropLsAnonymousApexExecuteLenses(rewritten);
 };
 
 /**

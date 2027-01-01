@@ -17,6 +17,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -141,7 +142,7 @@ const suiteHasStaleClass = (
   !!classNames &&
   [...classNames].some(className => {
     const item = findClass(className);
-    return item !== undefined && isStale(item);
+    return isNotUndefined(item) && isStale(item);
   });
 
 /**
@@ -268,7 +269,7 @@ const makeApexTestTreeService = Effect.gen(function* () {
     const resultContent = yield* api.v2.services.ApexTestService.use(service =>
       service.readTestResult(testResultUri)
     ).pipe(Effect.catch(() => Effect.void));
-    return (resultContent?.tests ?? []).filter(test => test.methodName !== undefined).map(getResultItemId);
+    return (resultContent?.tests ?? []).filter(test => isNotUndefined(test.methodName)).map(getResultItemId);
   });
 
   /**

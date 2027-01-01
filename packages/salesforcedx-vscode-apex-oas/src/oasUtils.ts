@@ -9,6 +9,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { isUndefined } from 'effect/Predicate';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
@@ -23,11 +24,10 @@ export const createProblemTabEntriesForOasDocument = Effect.fn('ApexOas.Diagnost
     yield* OasDiagnosticsService.use(service => service.replace(uri, []));
     if (mulesoftExtension?.isActive || diagnostics.length === 0) return;
 
-    const mapRange = embedded === undefined ? undefined : yield* getEmbeddedYamlRangeMapper(embedded);
-    const fileDiagnostics =
-      mapRange === undefined
-        ? diagnostics
-        : diagnostics.map(({ range, message, severity }) => new vscode.Diagnostic(mapRange(range), message, severity));
+    const mapRange = isUndefined(embedded) ? undefined : yield* getEmbeddedYamlRangeMapper(embedded);
+    const fileDiagnostics = isUndefined(mapRange)
+      ? diagnostics
+      : diagnostics.map(({ range, message, severity }) => new vscode.Diagnostic(mapRange(range), message, severity));
     yield* OasDiagnosticsService.use(service => service.replace(uri, fileDiagnostics));
   }
 );

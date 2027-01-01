@@ -12,7 +12,7 @@ import * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import { isString, isUndefined, not } from 'effect/Predicate';
+import { isNotUndefined, isString, isUndefined, not } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
@@ -96,7 +96,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
       stopOnEntry,
       trace: true,
       ...(anonApexFilePath ? { anonApexFilePath } : {}),
-      ...(anonApexLineOffset !== undefined ? { anonApexLineOffset } : {})
+      ...(isNotUndefined(anonApexLineOffset) ? { anonApexLineOffset } : {})
     };
   }
 
@@ -162,7 +162,7 @@ const resolveReplayDebugConfiguration = Effect.fn('ApexReplayDebugger.resolveRep
   }
   const logFileContents = isString(config.logFileContents) ? config.logFileContents : undefined;
 
-  if (logFileContents === undefined) {
+  if (isUndefined(logFileContents)) {
     return config;
   }
   config.sourceUriMapping = yield* resolveReplaySourceUris(logFileContents, config.lineBreakpointInfo);
@@ -234,7 +234,7 @@ const resolveAnonApexFilePath = Effect.fn('ApexReplayDebugger.resolveAnonApexFil
   logFileContents: string
 ) {
   const anonSource = extractAnonApexSource(logFileContents);
-  if (anonSource === undefined) {
+  if (isUndefined(anonSource)) {
     return;
   }
   const matched = yield* findMatchingSourceFile(anonSource);

@@ -15,6 +15,7 @@ import type {
   ResultsSnapshot,
   ThresholdSetting
 } from './resultsTypes.js';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import { html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { recentRuns } from './recentRuns.js';
@@ -153,7 +154,7 @@ export class ApexTestResultsElement extends LitElement {
         ${recentRuns(runs, selectedRun, strings, this.selectRun)}
         <div class="report-actions" ?hidden=${!hasReport}>
           <span class="report-copy-status" role="status" ?data-error=${this.reportCopied === false}
-            >${this.reportCopied === undefined
+            >${isUndefined(this.reportCopied)
               ? nothing
               : this.reportCopied
                 ? strings.reportCopied
@@ -309,13 +310,13 @@ export class ApexTestResultsElement extends LitElement {
     if (!button || !this.snapshot || this.selecting) return;
     const { renderId } = this.snapshot;
     const { action, copyUncovered, showCoverageGaps } = button.dataset;
-    if (showCoverageGaps !== undefined) {
+    if (isNotUndefined(showCoverageGaps)) {
       if (button.popoverTargetElement?.matches(':popover-open') === false) {
         this.send?.({ type: 'showCoverageGaps', renderId, action: Number(showCoverageGaps) });
       }
       return;
     }
-    if (copyUncovered !== undefined) {
+    if (isNotUndefined(copyUncovered)) {
       this.send?.({ type: 'copyUncovered', renderId, action: Number(copyUncovered) });
       return;
     }

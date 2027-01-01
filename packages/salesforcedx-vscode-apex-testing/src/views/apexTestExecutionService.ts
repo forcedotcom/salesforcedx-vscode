@@ -241,7 +241,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
               )
               .filter(
                 (run, index, all) =>
-                  run.finishedAt === undefined ||
+                  isUndefined(run.finishedAt) ||
                   run.phase === 'finalizing' ||
                   all.findIndex(
                     other => other.orgId === run.orgId && (other.phase === 'canceled' || other.phase === 'error')
@@ -419,7 +419,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
                   .withTestItems(({ findResultItem }) => [
                     ...(provisional ? [] : testsToRun),
                     ...event.snapshot.tests
-                      .filter(test => test.methodName !== undefined)
+                      .filter(test => isNotUndefined(test.methodName))
                       .map(findResultItem)
                       .filter(isNotUndefined)
                   ])
@@ -615,7 +615,7 @@ const makeApexTestExecutionService = Effect.gen(function* () {
     // On failure mark every selected test the batch covered errored.
     yield* dispatchDebug('sf.test.view.debugTests', { classNames, methodNames }, err =>
       testsToDebug
-        .filter(test => isClass(test.id) || (isMethod(test.id) && extractClassName(test.id) !== undefined))
+        .filter(test => isClass(test.id) || (isMethod(test.id) && isNotUndefined(extractClassName(test.id))))
         .forEach(test =>
           run.errored(test, new vscode.TestMessage(nls.localize('apex_test_debug_failed_message', err.message)))
         )

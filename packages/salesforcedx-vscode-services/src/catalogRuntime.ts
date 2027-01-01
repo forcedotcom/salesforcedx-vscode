@@ -29,6 +29,7 @@ import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import * as OtlpExporter from 'effect/observability/OtlpExporter';
 import * as Option from 'effect/Option';
+import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { createConnectionRuntime, encodeCompatibilityExit } from './core/connectionRuntime.js';
 import { OrgChanges } from './core/defaultOrgRef.js';
@@ -92,7 +93,7 @@ export const createCatalogRuntime = async <R, E = never>(
         MetadataDescribeService.use(service =>
           service.describeCustomObject(
             name,
-            expectedOrgId === undefined ? undefined : Schema.decodeUnknownSync(OrgId)(expectedOrgId)
+            isUndefined(expectedOrgId) ? undefined : Schema.decodeUnknownSync(OrgId)(expectedOrgId)
           )
         ),
         input,
@@ -105,10 +106,10 @@ export const createCatalogRuntime = async <R, E = never>(
             limit,
             options
               ? {
-                  ...(options.userId === undefined ? {} : { userId: options.userId }),
-                  ...(options.userIds === undefined ? {} : { userIds: [...options.userIds] }),
-                  ...(options.operationContains === undefined ? {} : { operationContains: options.operationContains }),
-                  ...(options.startTimeAfter === undefined ? {} : { startTimeAfter: options.startTimeAfter })
+                  ...(isUndefined(options.userId) ? {} : { userId: options.userId }),
+                  ...(isUndefined(options.userIds) ? {} : { userIds: [...options.userIds] }),
+                  ...(isUndefined(options.operationContains) ? {} : { operationContains: options.operationContains }),
+                  ...(isUndefined(options.startTimeAfter) ? {} : { startTimeAfter: options.startTimeAfter })
                 }
               : undefined
           )

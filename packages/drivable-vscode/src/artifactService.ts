@@ -19,6 +19,7 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Path from 'effect/Path';
+import { isUndefined } from 'effect/Predicate';
 import * as Semaphore from 'effect/Semaphore';
 import { DrivableVscodeArtifactError } from './errors';
 
@@ -42,7 +43,7 @@ const markdownValue = (value: string) => value.replaceAll('\n', ' ');
 const findingsMarkdown = (findings: readonly DrivableVscodeFinding[]) =>
   findings.length === 0
     ? '# Findings\n\nNo findings recorded.\n'
-    : `# Findings\n\n${findings.map((finding, index) => `## ${index + 1}. ${markdownValue(finding.title)}\n\n- Severity: ${finding.severity}\n- Area: ${markdownValue(finding.area)}\n- Confidence: ${finding.confidence}\n- Expected: ${markdownValue(finding.expected)}\n- Actual: ${markdownValue(finding.actual)}\n- Steps:\n${finding.steps.map((step, stepIndex) => `  ${stepIndex + 1}. ${markdownValue(step)}`).join('\n')}\n${finding.evidence === undefined ? '' : `- Evidence: ${finding.evidence.map(markdownValue).join(', ')}\n`}`).join('\n')}\n`;
+    : `# Findings\n\n${findings.map((finding, index) => `## ${index + 1}. ${markdownValue(finding.title)}\n\n- Severity: ${finding.severity}\n- Area: ${markdownValue(finding.area)}\n- Confidence: ${finding.confidence}\n- Expected: ${markdownValue(finding.expected)}\n- Actual: ${markdownValue(finding.actual)}\n- Steps:\n${finding.steps.map((step, stepIndex) => `  ${stepIndex + 1}. ${markdownValue(step)}`).join('\n')}\n${isUndefined(finding.evidence) ? '' : `- Evidence: ${finding.evidence.map(markdownValue).join(', ')}\n`}`).join('\n')}\n`;
 const summaryMarkdown = (summary: DrivableVscodeSummary) =>
   `# Drivable VS Code Summary\n\n- Objective: ${markdownValue(summary.objective)}\n- Run ID: ${summary.runId}\n- Status: ${summary.status}\n- Explored: ${summary.exploredCount}\n- Actions: ${summary.actionCount}\n- Observations: ${summary.observationCount}\n- Findings: ${summary.findingCount}\n- Limitations: ${summary.limitations.length === 0 ? 'None' : summary.limitations.map(markdownValue).join('; ')}\n`;
 

@@ -7,6 +7,7 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
+import { isUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { type URI, Utils } from 'vscode-uri';
 import { APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE } from '../constants';
@@ -19,7 +20,7 @@ export const configureCoverage = Effect.fn('ApexTesting.configureCoverage')(func
     .getConfiguration(APEX_TESTING_SECTION)
     .inspect<boolean>(RETRIEVE_TEST_CODE_COVERAGE);
   const explicit = preference?.workspaceFolderValue ?? preference?.workspaceValue ?? preference?.globalValue;
-  if (explicit === undefined) {
+  if (isUndefined(explicit)) {
     yield* api.v2.services.SettingsService.use(settings =>
       settings.setValue(APEX_TESTING_SECTION, RETRIEVE_TEST_CODE_COVERAGE, true, vscode.ConfigurationTarget.Workspace)
     ).pipe(Effect.catch(error => Effect.logWarning('Unable to enable Apex test coverage', error)));

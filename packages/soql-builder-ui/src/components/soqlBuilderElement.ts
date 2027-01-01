@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-checkbox/index.js';
 import '@vscode-elements/elements/dist/vscode-progress-ring/index.js';
@@ -132,7 +133,7 @@ export class SoqlBuilderElement extends LitElement {
     const isBlockedByQuery =
       !state.notificationsDismissed && (hasUnrecoverableSyntaxError || unsupportedMessages.length > 0);
     const notificationMessages = [...unsupportedMessages, ...state.query.parseErrors.map(error => error.message)];
-    const canRunQuery = !state.hasNoDefaultOrg && state.query.sObject !== undefined && state.query.fields.length > 0;
+    const canRunQuery = !state.hasNoDefaultOrg && isNotUndefined(state.query.sObject) && state.query.fields.length > 0;
     const editableScope = state.query.scopeNavigation.editableScope;
     const queryWorkspace = state.query.scopeNavigation.queryWorkspace;
     const workspace =
@@ -179,7 +180,7 @@ export class SoqlBuilderElement extends LitElement {
                     </ol>
                     <vscode-button @click=${this.dismissNotifications}>${this.labels.editQueryAnyway}</vscode-button>
                   </section>`
-                : isEmptyQuery || (editableScope === undefined && workspace === undefined && hasScopeModel)
+                : isEmptyQuery || (isUndefined(editableScope) && isUndefined(workspace) && hasScopeModel)
                   ? nothing
                   : html`<form
                       class="form"
@@ -223,9 +224,9 @@ export class SoqlBuilderElement extends LitElement {
                               editableScope?.sObject ??
                               state.query.sObject}
                               .subqueryValidation=${state.subqueryValidation}
-                              .disabled=${(owningWorkspace?.sObject ??
-                                editableScope?.sObject ??
-                                state.query.sObject) === undefined}
+                              .disabled=${isUndefined(
+                                owningWorkspace?.sObject ?? editableScope?.sObject ?? state.query.sObject
+                              )}
                               .fields=${state.metadata.fields}
                               .invalid=${hasRecoverableFieldsError}
                               .isLoading=${state.isFieldsLoading}

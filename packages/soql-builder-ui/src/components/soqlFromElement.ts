@@ -6,6 +6,7 @@
  */
 
 import type { SoqlBuilderState, SoqlScopeAddress } from '../domain.js';
+import { isNotUndefined } from 'effect/Predicate';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators/property.js';
 import { relationshipOptions, sortOptions } from '../optionPresentation.js';
@@ -50,7 +51,7 @@ export class SoqlFromElement extends LitElement {
     const relationshipObjects = this.childRelationships && relationshipOptions(this.childRelationships);
     const objects = relationshipObjects ?? sortOptions(this.objects);
     const options =
-      this.selectedObjectName !== undefined && !objects.some(object => object.name === this.selectedObjectName)
+      isNotUndefined(this.selectedObjectName) && !objects.some(object => object.name === this.selectedObjectName)
         ? [{ label: this.selectedObjectName, name: this.selectedObjectName, queryable: true }, ...objects]
         : objects;
     const status = this.isLoading ? this.labels.loading : options.length === 0 ? this.labels.noResults : nothing;

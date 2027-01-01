@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
 import * as Iterable from 'effect/Iterable';
 import * as Option from 'effect/Option';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as vscode from 'vscode';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -35,13 +36,13 @@ export const getEmbeddedYamlRangeMapper = Effect.fn('ApexOas.Diagnostics.getEmbe
   yaml
 }: EmbeddedOasYaml) {
   const schema = yield* getSchemaTag(xml);
-  if (schema?.line === undefined || schema.column === undefined) return undefined;
+  if (isUndefined(schema?.line) || isUndefined(schema.column)) return undefined;
 
   const xmlDocument = TextDocument.create('untitled:registration.xml', 'xml', 0, xml);
   const tagStart = xmlDocument.offsetAt({ line: schema.line - 1, character: schema.column - 1 });
   // Locate the end of the opening tag, allowing quoted attribute values to contain '>'.
   const openingTag = xml.slice(tagStart).match(/^<schema(?:[^"'<>]|"[^"]*"|'[^']*')*>/)?.[0];
-  if (openingTag === undefined) return undefined;
+  if (isUndefined(openingTag)) return undefined;
 
   const bodyStart = tagStart + openingTag.length;
   const content = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|([^<]+)/gy;
@@ -49,16 +50,16 @@ export const getEmbeddedYamlRangeMapper = Effect.fn('ApexOas.Diagnostics.getEmbe
   // Skip XML markup and record the raw span of each decoded UTF-16 code unit.
   const spans = Array.from(
     Iterable.flatMap(xml.matchAll(content), ({ 1: cdata, 2: text, index }) => {
-      if (cdata === undefined && text === undefined) return [];
-      const textStart = cdata === undefined ? index : index + '<![CDATA['.length;
-      const tokens = cdata === undefined ? /(&(?:#x([\da-fA-F]+)|#(\d+)|[a-z]+);)|\r\n|[^&\r]+|\r/g : /\r\n|[^\r]+|\r/g;
+      if (isUndefined(cdata) && isUndefined(text)) return [];
+      const textStart = isUndefined(cdata) ? index : index + '<![CDATA['.length;
+      const tokens = isUndefined(cdata) ? /(&(?:#x([\da-fA-F]+)|#(\d+)|[a-z]+);)|\r\n|[^&\r]+|\r/g : /\r\n|[^\r]+|\r/g;
       return Iterable.flatMap(
         (cdata ?? text).matchAll(tokens),
         ({ 0: token, 1: reference, 2: hex, 3: decimal, index: tokenIndex }) => {
           const start = textStart + tokenIndex;
-          if (reference !== undefined || token === '\r\n') {
+          if (isNotUndefined(reference) || token === '\r\n') {
             const span = { start, end: start + token.length };
-            const codePoint = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+            const codePoint = isUndefined(hex) ? Number(decimal) : Number.parseInt(hex, 16);
             return codePoint > 65_535 ? [span, span] : [span];
           }
           return Array.from({ length: token.length }, (_, offset) => ({

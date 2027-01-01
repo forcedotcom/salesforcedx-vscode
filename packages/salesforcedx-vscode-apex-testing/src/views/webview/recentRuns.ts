@@ -8,6 +8,7 @@
 import type { ResultsLabels, RunSummary } from './resultsTypes.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
+import { isUndefined } from 'effect/Predicate';
 import { html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
@@ -15,7 +16,7 @@ const latestRunValue = 'latest';
 const runTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 const runLabel = (run: RunSummary, prefix?: string) =>
-  [prefix, run.timestamp === undefined ? undefined : runTime.format(run.timestamp), run.testClass, run.outcome]
+  [prefix, isUndefined(run.timestamp) ? undefined : runTime.format(run.timestamp), run.testClass, run.outcome]
     .filter(Boolean)
     .join(' · ');
 

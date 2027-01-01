@@ -28,6 +28,7 @@ import * as HashMap from 'effect/HashMap';
 import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
@@ -57,7 +58,7 @@ const closeInactiveOrgDocuments = Effect.fn('OrgMetadataDocumentProvider.closeIn
     .filter(tab =>
       tabInputUris(tab.input).some(uri => {
         const orgId = orgIdFromOrgMetadataUri(URI.parse(uri.toString()));
-        return orgId !== undefined && orgId !== activeOrgId;
+        return isNotUndefined(orgId) && orgId !== activeOrgId;
       })
     );
   if (tabs.length > 0)

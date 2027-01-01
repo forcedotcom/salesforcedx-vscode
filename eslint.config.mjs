@@ -618,8 +618,7 @@ export default [
     }
   },
   {
-    // Opt-in: steer `x instanceof Error` to isError(x) and `x == null` to the matching
-    // isUndefined/isNull/isNullable guard, all from effect/Predicate.
+    // Opt-in: prefer effect/Predicate guards for Error, loose null checks, and strict undefined checks.
     // Scoped to effect-enabled packages only — non-effect packages can't import
     // effect/Predicate, so applying it there would point at an unimportable API.
     files: [
@@ -658,6 +657,7 @@ export default [
       'packages/**/playwright*.ts'
     ],
     rules: {
+      'local/prefer-effect-undefined-predicate': 'error',
       // flat config replaces the whole array, so re-specify the base guards
       'no-restricted-syntax': ['error', noHrtime, noInstanceofError, noNullCompare]
     }

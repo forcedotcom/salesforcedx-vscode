@@ -59,7 +59,7 @@ const extractJsonObjects = (str: string) => {
 
   const jsonStrings = findMatches(0)
     .map(start => ({ start, end: findJsonEnd(str, start) }))
-    .filter((match): match is { start: number; end: number } => match.end !== undefined)
+    .filter((match): match is { start: number; end: number } => isNotUndefined(match.end))
     .map(({ start, end }) => str.substring(start, end));
 
   return Effect.forEach(jsonStrings, jsonStr =>

@@ -13,7 +13,7 @@ import {
 } from '@opentelemetry/sdk-trace';
 import { TargetOrgRef, type DefaultOrgInfo } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
-import { isNotUndefined, isString } from 'effect/Predicate';
+import { isNotUndefined, isString, isUndefined } from 'effect/Predicate';
 // aliased to Rec so the global `Record<K, V>` utility type stays usable in this file
 import * as Rec from 'effect/Record';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
@@ -108,7 +108,7 @@ export class SpanTransformProcessor extends BatchSpanProcessor {
   public onEnding(span: Span): void {
     if (span.attributes.telemetrySource !== 'legacy') return;
     const identity = getSpanCreationIdentity(span);
-    identityAttributes.filter(key => identity[key] === undefined).forEach(key => delete span.attributes[key]);
+    identityAttributes.filter(key => isUndefined(identity[key])).forEach(key => delete span.attributes[key]);
   }
 }
 

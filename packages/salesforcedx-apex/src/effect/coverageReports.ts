@@ -9,6 +9,7 @@ import type { ReportLineEnding } from '../reporters/lineEnding.js';
 import type { ApexCodeCoverage, ApexCodeCoverageAggregate } from './schema/wire/coverage.js';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { isUndefined } from 'effect/Predicate';
 import type * as libReport from 'istanbul-lib-report';
 import type * as reports from 'istanbul-reports';
 import { messages } from '../i18n/i18n.js';
@@ -63,7 +64,7 @@ export const generateCoverageReports = Effect.fn('Apex.generateCoverageReports')
           const sourceFinder = (path: string): string => {
             const content = sourceByPath.get(path);
             // eslint-disable-next-line functional/no-throw-statements -- Istanbul's synchronous sourceFinder signals missing sources by throwing.
-            if (content === undefined) throw new Error(`Source content was not supplied for ${path}`);
+            if (isUndefined(content)) throw new Error(`Source content was not supplied for ${path}`);
             return content;
           };
           const formats = options?.reportFormats ?? ['text-summary'];

@@ -11,7 +11,7 @@ import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
-import { isNotUndefined } from 'effect/Predicate';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as vscode from 'vscode';
 import type { URI } from 'vscode-uri';
@@ -228,7 +228,7 @@ const getResultClassName = ({ apexClass: { name, namespacePrefix } }: TestResult
   namespacePrefix ? `${namespacePrefix}.${name}` : name;
 
 export const getResultItemId = (test: TestResult['tests'][number]): string =>
-  test.methodName === undefined
+  isUndefined(test.methodName)
     ? createClassId(getResultClassName(test))
     : createMethodId(getResultClassName(test), test.methodName);
 
@@ -276,7 +276,7 @@ const readTestItems = (classItems: ReadonlyMap<string, vscode.TestItem>) => {
     findClass,
     findResultItem: (test: TestResult['tests'][number]) => {
       const classItem = findClass(getResultClassName(test));
-      return test.methodName === undefined ? classItem : classItem?.children.get(getResultItemId(test));
+      return isUndefined(test.methodName) ? classItem : classItem?.children.get(getResultItemId(test));
     },
     findMethodItem: (item: vscode.TestItem) =>
       item.parent && findClass(getTestName(item.parent))?.children.get(item.id),
