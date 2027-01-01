@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { constVoid } from 'effect/Function';
 import { Client } from 'faye';
 import * as os from 'node:os';
 import { DEFAULT_STREAMING_TIMEOUT_MS } from '../constants';
@@ -70,10 +71,10 @@ export class StreamingClientInfo {
 export class StreamingClientInfoBuilder {
   public channel!: string;
   public timeout: number = DEFAULT_STREAMING_TIMEOUT_MS;
-  public errorHandler: (reason: string) => void = () => {};
-  public connectedHandler: () => void = () => {};
-  public disconnectedHandler: () => void = () => {};
-  public messageHandler: (message: any) => void = () => {};
+  public errorHandler: (reason: string) => void = constVoid;
+  public connectedHandler: () => void = constVoid;
+  public disconnectedHandler: () => void = constVoid;
+  public messageHandler: (message: any) => void = constVoid;
 
   public forChannel(channel: string): StreamingClientInfoBuilder {
     this.channel = channel;

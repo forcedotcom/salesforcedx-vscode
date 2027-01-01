@@ -7,6 +7,7 @@
 
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { type DebugProtocol } from '@vscode/debugprotocol';
+import { constUndefined } from 'effect/Function';
 import {
   type ApexDebug,
   ApexDebugStackFrameInfo,
@@ -861,11 +862,7 @@ describe('Debugger adapter variable handling - unit', () => {
     });
 
     it('Should return no variables when expand errors out', async () => {
-      const variables = [
-        new ApexVariable(newStringValue('var1'), ApexVariableKind.Static),
-        new ApexVariable(newStringValue('var2'), ApexVariableKind.Global)
-      ];
-      const variableReference = adapter.createVariableContainer(new ErrorDummyContainer(variables));
+      const variableReference = adapter.createVariableContainer(new ErrorDummyContainer());
 
       await adapter.variablesRequest(
         {} as DebugProtocol.VariablesResponse,
@@ -896,6 +893,7 @@ export const newStringValue = (name: string, value = 'value', slot?: number): Va
 };
 
 export class DummyContainer implements VariableContainer {
+  public getNumberOfChildren: VariableContainer['getNumberOfChildren'] = constUndefined;
   public variables: ApexVariable[];
   constructor(variables: ApexVariable[]) {
     this.variables = variables;
@@ -909,28 +907,11 @@ export class DummyContainer implements VariableContainer {
   ): Promise<ApexVariable[]> {
     return Promise.resolve(this.variables);
   }
-
-  public getNumberOfChildren(): number | undefined {
-    return undefined;
-  }
 }
 
+const rejectExpansion: VariableContainer['expand'] = () => Promise.reject('error');
+
 class ErrorDummyContainer implements VariableContainer {
-  public variables: ApexVariable[];
-  constructor(variables: ApexVariable[]) {
-    this.variables = variables;
-  }
-
-  public expand(
-    session: ApexDebug,
-    filter: 'named' | 'indexed' | 'all',
-    start: number | undefined,
-    count: number | undefined
-  ): Promise<ApexVariable[]> {
-    return Promise.reject('error');
-  }
-
-  public getNumberOfChildren(): number | undefined {
-    return undefined;
-  }
+  public getNumberOfChildren: VariableContainer['getNumberOfChildren'] = constUndefined;
+  public expand = rejectExpansion;
 }
