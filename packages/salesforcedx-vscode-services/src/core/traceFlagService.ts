@@ -431,8 +431,8 @@ export const TraceFlagServiceLayer = Layer.effect(
       ),
       cleanupExpired: Effect.fn('TraceFlagService.cleanupExpired')(function* () {
         const org = yield* SubscriptionRef.get(orgRef);
-        const userId = yield* userIdFrom(org);
         if (!org.orgId) return yield* missingOrg();
+        const userId = yield* userIdFrom(org);
         return yield* preventOrgChanges(
           connection =>
             Effect.gen(function* () {

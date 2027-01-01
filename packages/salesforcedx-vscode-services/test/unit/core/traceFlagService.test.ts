@@ -679,6 +679,16 @@ it.layer(graph, { buildPerTest: true })(effectTest => {
     })
   );
 
+  effectTest.effect('reports no target org when cleanup has neither an org ID nor a user ID', ({ expect }) =>
+    Effect.gen(function* () {
+      const service = yield* TraceFlagService;
+      yield* SubscriptionRef.set(yield* TargetOrgRef, {});
+      expect(yield* service.cleanupExpired().pipe(Effect.flip)).toMatchObject({
+        _tag: 'NoTargetOrgConfiguredError'
+      });
+    })
+  );
+
   effectTest.effect.each(['missing', 'valid', 'expired', 'exact-expiry'] as const)(
     'cleans up only an expired trace flag: %s',
     (state, { expect }) =>
