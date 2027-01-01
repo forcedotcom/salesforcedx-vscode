@@ -111,7 +111,6 @@
     "@salesforce/salesforcedx-lightning-lsp-common": "workspace:*",
     "@salesforce/schema": "^0.0.21",
     "@salesforce/vscode-i18n": "workspace:*",
-    "babel-types": "^6.26.0",
     "comment-parser": "^0.7.6",
     "effect": "^4.2.2",
     "vscode-html-languageservice": "^5.5.1",
@@ -121,9 +120,6 @@
   },
   "devDependencies": {
     "@types/babel-types": "^7.0.8",
-    "colormin": "1.1.2",
-    "js-base64": "3.7.8",
-    "minimatch": "^11.0.25",
-    "num2fraction": "1.2.2"
+    "minimatch": "^11.0.25"
   }
 }

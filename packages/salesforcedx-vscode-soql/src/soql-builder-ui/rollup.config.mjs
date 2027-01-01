@@ -140,6 +140,10 @@ export default {
     }),
     lwc({
       modules: [{ dir: 'modules' }],
+      // Resolve 'lwc' only from this package's @lwc/engine-dom. The plugin defaults
+      // would also probe @lwc/synthetic-shadow and @lwc/wire-service, which this
+      // package no longer declares.
+      defaultModules: [{ npm: '@lwc/engine-dom' }],
       // Restrict LWC compiler to component files only; without this it also
       // tries to apply its own Babel transform to non-component .ts dependencies.
       include: ['modules/**']
