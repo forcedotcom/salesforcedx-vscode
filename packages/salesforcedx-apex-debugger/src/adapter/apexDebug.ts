@@ -1293,7 +1293,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${error}`);
       }
     } catch (parseError) {
-      response.message = response.message ?? nls.localize('unexpected_error_help_text');
+      response.message ??= nls.localize('unexpected_error_help_text');
       this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${String(parseError)}`);
     }
   }
