@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -19,31 +19,25 @@ import { type Reference } from '../../../src/commands/protocol';
 import { BreakpointService } from '../../../src/core/breakpointService';
 import { SessionService } from '../../../src/core/sessionService';
 import { StreamingService } from '../../../src/core/streamingService';
-import { type RequestService } from '../../../src/requestService/requestService';
+import { type RequestConfig } from '../../../src/requestService/requestService';
 
 export class ApexDebugForTest extends ApexDebug {
   private receivedResponses: DebugProtocol.Response[] = [];
   private receivedEvents: DebugProtocol.Event[] = [];
 
-  constructor(
-    requestService: RequestService,
-    sessionService?: SessionService,
-    streamingService?: StreamingService,
-    breakpointService?: BreakpointService
-  ) {
+  constructor() {
     super();
-    this.myRequestService = requestService;
-    this.mySessionService = sessionService ?? new SessionService(requestService);
-    this.myStreamingService = streamingService ?? new StreamingService();
-    this.myBreakpointService = breakpointService ?? new BreakpointService(requestService);
+    this.mySessionService = new SessionService(this.requestConfig);
+    this.myStreamingService = new StreamingService();
+    this.myBreakpointService = new BreakpointService(this.requestConfig);
   }
 
   public getBreakpointService(): BreakpointService {
     return this.myBreakpointService;
   }
 
-  public getRequestService(): RequestService {
-    return this.myRequestService;
+  public getRequestConfig(): Readonly<RequestConfig> {
+    return this.requestConfig;
   }
 
   public getResponse(index: number): DebugProtocol.Response {

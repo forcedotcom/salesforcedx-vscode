@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -85,7 +85,7 @@ const runEffect = <A, E>(eff: Effect.Effect<A, E, any>, registryAccess: any) =>
     eff.pipe(Effect.provide(buildExtensionProviderLayer(registryAccess))) as Effect.Effect<A, E, never>
   );
 
-const mockOperations = {
+const mockOperations: OpenAPIV3.OperationObject = {
   operationId: 'getPets',
   summary: 'Get all pets',
   description: 'Returns all pets the user can access',
@@ -266,6 +266,20 @@ describe('externalServiceRegistrationManager', () => {
       expect(readText(registration, 'registrationProviderAsset')).toBe('Test');
       expect(readText(registration, 'registrationProviderType')).toBe('AuraEnabled');
       expect(Result.getOrThrow(Yaml.parse(readText(registration, 'schema')!))).toEqual(oasSpec);
+    });
+
+    it('preserves whitespace in plain description strings in the generated YAML', async () => {
+      const description = '  first  line\n\n  second line  ';
+      const oasSpec: OpenAPIV3.Document = {
+        ...baseOasSpec,
+        info: { ...baseOasSpec.info, description },
+        paths: { '/pets': { description, get: { ...mockOperations, description } } },
+        components: { schemas: { Pet: { type: 'object', description } } }
+      };
+
+      const { yaml } = await buildEsrMetadata(buildCtx({ oasSpec }), undefined).pipe(Effect.runPromise);
+
+      expect(Result.getOrThrow(Yaml.parse(yaml))).toEqual(oasSpec);
     });
 
     it('replaces embedded YAML and operations while preserving other XML fields and attributes', async () => {

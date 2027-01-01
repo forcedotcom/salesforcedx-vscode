@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -30,6 +30,7 @@ import { OrgMetadataCatalogChangePubSub } from './orgMetadataCatalogChangePubSub
 import { ProjectService } from './projectService.js';
 import { PromptService } from './promptService.js';
 import { QueryService } from './queryService.js';
+import { RecordService } from './recordService.js';
 import { SettingsChangePubSub } from './settingsChangePubSub.js';
 import { SettingsService } from './settingsService.js';
 import { SourceTrackingService } from './sourceTrackingService.js';
@@ -68,6 +69,7 @@ export const publicServiceKeys = {
   ProjectService,
   PromptService,
   QueryService,
+  RecordService,
   SettingsChangePubSub,
   SettingsService,
   SourceTrackingService,

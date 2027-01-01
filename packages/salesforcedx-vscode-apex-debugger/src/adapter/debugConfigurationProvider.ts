@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -120,6 +120,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     };
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.DebugConfigurationProvider.provideDebugConfigurations callback
   public provideDebugConfigurations(
     folder: vscode.WorkspaceFolder | undefined,
     _token?: vscode.CancellationToken
@@ -127,6 +128,7 @@ export class DebugConfigurationProvider implements vscode.DebugConfigurationProv
     return [DebugConfigurationProvider.getConfig(folder)];
   }
 
+  // eslint-disable-next-line class-methods-use-this -- vscode.DebugConfigurationProvider.resolveDebugConfiguration callback
   public resolveDebugConfiguration(
     folder: vscode.WorkspaceFolder | undefined,
     config: vscode.DebugConfiguration,

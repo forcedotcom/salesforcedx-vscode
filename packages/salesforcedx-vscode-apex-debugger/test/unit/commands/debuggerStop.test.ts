@@ -1,18 +1,18 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
 import type { Mock as VitestMock } from 'vitest';
-import { AuthInfo, Connection } from '@salesforce/core';
-import { QueryEnvelope } from '@salesforce/effect-schemas/api/query';
+import type { QueryEnvelope$Encoded } from '@salesforce/effect-schemas/api/query';
 import * as effectExtUtils from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
+import type * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as Layer from 'effect/Layer';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import {
   ConfigService,
   ConnectionService,
@@ -25,13 +25,7 @@ import {
 import * as vscode from 'vscode';
 import { debuggerStop } from '../../../src/commands/debuggerStop';
 
-vi.mock('@salesforce/core', () => ({
-  AuthInfo: { create: vi.fn() },
-  Connection: { create: vi.fn() }
-}));
-
-const SessionPageSchema = QueryEnvelope(Schema.Struct({ Id: Schema.String }));
-type QueryResult = typeof SessionPageSchema.Encoded;
+type QueryResult = QueryEnvelope$Encoded<Schema.Struct<{ Id: Schema.String }>>;
 
 const getProgressLocation = vi.fn(() => Effect.succeed(15 /* vscode.ProgressLocation.Notification */));
 const showSuccessNotification = vi.fn(() => Effect.void);
@@ -58,6 +52,10 @@ const makeConfigService = (isvSid?: string, isvUrl?: string) => ({
 });
 
 const query = vi.fn();
+const getConnection = vi.fn((conn: ToolingConnection | undefined) => Effect.succeed(conn));
+const fetch = vi.fn<typeof globalThis.fetch>();
+const ISV_SID = 'fakeSessionId';
+const ISV_URL = 'https://na1.salesforce.com';
 
 type ToolingConnection = ReturnType<typeof makeConnection>['conn'];
 
@@ -86,7 +84,7 @@ const providerLayer = (
     Layer.succeed(ProjectService, { getSfProject: () => Effect.void } as unknown as ProjectService['Service']),
     Layer.succeed(ConfigService, makeConfigService(isvSid, isvUrl) as unknown as ConfigService['Service']),
     Layer.succeed(ConnectionService, {
-      getConnection: () => Effect.succeed(conn)
+      getConnection: () => getConnection(conn)
     } as unknown as ConnectionService['Service']),
     Layer.succeed(PromptService, {
       // withProgress is a pipeable operator; the mock passes the wrapped effect through unchanged.
@@ -110,7 +108,8 @@ const providerLayer = (
           }))
         )
     } as unknown as QueryService['Service']),
-    Layer.succeed(NotificationModeService, notificationMode)
+    Layer.succeed(NotificationModeService, notificationMode),
+    Layer.succeed(FetchHttpClient.Fetch, fetch)
   );
 
 // providerLayer satisfies ConnectionService/ChannelService at runtime, but the api's typed accessors re-add
@@ -146,6 +145,8 @@ const runFlipped = (
 describe('debuggerStop', () => {
   beforeEach(() => {
     query.mockClear();
+    getConnection.mockClear();
+    fetch.mockReset().mockRejectedValue(new Error('Unexpected HTTP request'));
     (vscode.window.showInformationMessage as VitestMock) = vi.fn();
     getProgressLocation.mockReturnValue(Effect.succeed(15 /* vscode.ProgressLocation.Notification */));
     showSuccessNotification.mockReturnValue(Effect.void);
@@ -170,6 +171,7 @@ describe('debuggerStop', () => {
   it('detaches the session and shows the success toast when the query returns a record', async () => {
     const { conn, toolingQuery, sobject, update } = makeConnection();
     await run(conn, () => Promise.resolve({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000001' }] }));
+    expect(getConnection).toHaveBeenCalledOnce();
     expect(toolingQuery).not.toHaveBeenCalled();
     expect(sobject).toHaveBeenCalledWith('ApexDebuggerSession');
     expect(update).toHaveBeenCalledTimes(1);
@@ -192,49 +194,47 @@ describe('debuggerStop', () => {
 
   it('rejects an invalid ISV query page before updating a session', async () => {
     const invalidPage = { done: false, totalSize: 1, records: [{ Id: '07aXX0000000002' }] };
-    expect(Schema.is(SessionPageSchema)(invalidPage)).toBe(false);
-    const { conn, update } = makeConnection(() => Promise.resolve(invalidPage as unknown as QueryResult));
-    (AuthInfo.create as VitestMock).mockResolvedValue({});
-    (Connection.create as VitestMock).mockResolvedValue(conn);
+    fetch
+      .mockResolvedValueOnce(Response.json([{ version: '68.0', label: 'Winter 27', url: '/services/data/v68.0' }]))
+      .mockResolvedValueOnce(Response.json(invalidPage));
 
     const error = await runFlipped(
-      conn,
+      undefined,
       () => Promise.reject(new Error('QueryService should not be used for ISV')),
-      'fakeSessionId',
-      'https://na1.salesforce.com'
+      ISV_SID,
+      ISV_URL
     );
 
     expect(error).toMatchObject({ _tag: 'DebuggerSessionQueryError' });
-    expect(update).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('builds an ISV connection from org-isv-debugger-sid/url when present instead of using target-org', async () => {
-    const { conn, toolingQuery, sobject, update } = makeConnection(() =>
-      Promise.resolve({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000002' }] })
-    );
-    const mockAuthInfo = {};
-    (AuthInfo.create as VitestMock).mockResolvedValue(mockAuthInfo);
-    (Connection.create as VitestMock).mockResolvedValue(conn);
+  it('queries and detaches the active ISV session through Tooling API using the configured token and URL', async () => {
+    fetch
+      .mockResolvedValueOnce(Response.json([{ version: '68.0', label: 'Winter 27', url: '/services/data/v68.0' }]))
+      .mockResolvedValueOnce(Response.json({ done: true, totalSize: 1, records: [{ Id: '07aXX0000000002' }] }))
+      .mockResolvedValueOnce(new Response(undefined, { status: 204 }));
 
-    await run(
-      undefined,
-      () => Promise.reject(new Error('QueryService should not be used for ISV')),
-      'fakeSessionId',
-      'https://na1.salesforce.com'
-    );
+    await run(undefined, () => Promise.reject(new Error('QueryService should not be used for ISV')), ISV_SID, ISV_URL);
 
-    expect(AuthInfo.create).toHaveBeenCalledWith({
-      accessTokenOptions: {
-        accessToken: 'fakeSessionId',
-        loginUrl: 'https://na1.salesforce.com',
-        instanceUrl: 'https://na1.salesforce.com'
-      }
-    });
-    expect(Connection.create).toHaveBeenCalledWith({ authInfo: mockAuthInfo });
+    expect(getConnection).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
-    expect(toolingQuery).toHaveBeenCalledWith("SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1");
-    expect(sobject).toHaveBeenCalledWith('ApexDebuggerSession');
-    expect(update).toHaveBeenCalledWith({ Id: '07aXX0000000002', Status: 'Detach' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const [, queryCall, updateCall] = fetch.mock.calls;
+    const queryRequest = new Request(...queryCall);
+    const queryUrl = new URL(queryRequest.url);
+    expect(queryUrl.origin).toBe(ISV_URL);
+    expect(queryUrl.pathname).toBe('/services/data/v68.0/tooling/query');
+    expect(queryUrl.searchParams.get('q')).toBe("SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1");
+    expect(queryRequest.method).toBe('GET');
+    expect(queryRequest.headers.get('authorization')).toBe(`Bearer ${ISV_SID}`);
+    const updateRequest = new Request(...updateCall);
+    expect(updateRequest.url).toBe(
+      `${ISV_URL}/services/data/v68.0/tooling/sobjects/ApexDebuggerSession/07aXX0000000002`
+    );
+    expect(updateRequest.method).toBe('PATCH');
+    expect(updateRequest.headers.get('authorization')).toBe(`Bearer ${ISV_SID}`);
+    expect(await updateRequest.json()).toEqual({ Status: 'Detach' });
     expect(showSuccessNotification).toHaveBeenCalledWith(
       'SFDX: Stop Apex Debugger Session',
       'Apex Debugger session stopped.',

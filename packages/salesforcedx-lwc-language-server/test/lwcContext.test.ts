@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -205,17 +205,22 @@ describe('LWCWorkspaceContext', () => {
       }
     });
 
-    //verify newly create tsconfig.json
-    const tsconfigBuffer = await sfdxFileSystemAccessor.getFileContent(tsconfigPathForceApp);
-    if (!tsconfigBuffer) {
-      throw new Error('Tsconfig file not found');
+    // Verify the generated configs use paths relative to each module directory.
+    for (const [tsconfigPath, relativeWorkspaceRoot] of [
+      [tsconfigPathForceApp, '../../../..'],
+      [tsconfigPathUtils, '../../..'],
+      [tsconfigPathRegisteredEmpty, '../../..']
+    ]) {
+      const tsconfigContent = await sfdxFileSystemAccessor.getFileContent(tsconfigPath);
+      if (!tsconfigContent) {
+        throw new Error(`Tsconfig file not found: ${tsconfigPath}`);
+      }
+      expect(JSON.parse(tsconfigContent)).toEqual({
+        extends: `${relativeWorkspaceRoot}/.sfdx/tsconfig.sfdx.json`,
+        include: ['**/*.ts', `${relativeWorkspaceRoot}/.sfdx/typings/lwc/**/*.d.ts`],
+        exclude: ['**/__tests__/**']
+      });
     }
-    const tsconfigForceAppContent = JSON.parse(Buffer.from(tsconfigBuffer).toString('utf8')) as Record<string, unknown>;
-    expect(tsconfigForceAppContent).toEqual({
-      extends: '../../../../.sfdx/tsconfig.sfdx.json',
-      include: ['**/*.ts', '../../../../.sfdx/typings/lwc/**/*.d.ts'],
-      exclude: ['**/__tests__/**']
-    });
 
     // clean up artifacts
     await sfdxFileSystemAccessor.deleteFile(baseTsconfigPathForceApp);

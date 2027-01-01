@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -16,17 +16,26 @@ describe('methodValidationStep', () => {
     } as unknown as vscode.DiagnosticCollection);
     const { methodValidationStep } =
       await import('../../../../src/oas/documentProcessorPipeline/methodValidationStep.js');
-    const methodNames = ['firstMethod', 'secondMethod', 'thirdMethod', 'fourthMethod'];
-    const operationIds = ['firstOperation', 'secondOperation', 'thirdOperation', 'fourthOperation'];
+    const methodNames = ['firstMethod', 'secondMethod'];
     const input: ProcessorInputOutput = {
       errors: [],
-      eligibleMethodNames: methodNames,
+      eligibleMethodNames: [...methodNames, 'firstMethod', 'eligibleOperation'],
       openAPIDoc: {
         openapi: '3.0.0',
         info: { title: 'Test API', version: '1.0.0' },
-        paths: Object.fromEntries(
-          operationIds.map((operationId, index) => [`/operation-${index}`, { get: { operationId, responses: {} } }])
-        )
+        paths: {
+          '/operations': {
+            post: {
+              operationId: 'firstOperation',
+              responses: { 200: { description: 'OK', links: { next: { operationId: 'linkedOperation' } } } }
+            },
+            get: { operationId: 'secondOperation', responses: {} }
+          },
+          '/other': {
+            get: { operationId: 'firstOperation', responses: {} },
+            post: { operationId: 'eligibleOperation', responses: {} }
+          }
+        }
       }
     };
     const localize = vi.spyOn(nls, 'localize');
@@ -35,7 +44,9 @@ describe('methodValidationStep', () => {
 
     expect(localize.mock.calls).toEqual([
       ...methodNames.map(methodName => ['eligible_method_not_in_doc', methodName]),
-      ...operationIds.map(operationId => ['ineligible_method_in_doc', operationId])
+      ['ineligible_method_in_doc', 'firstOperation'],
+      ['ineligible_method_in_doc', 'linkedOperation'],
+      ['ineligible_method_in_doc', 'secondOperation']
     ]);
   });
 });

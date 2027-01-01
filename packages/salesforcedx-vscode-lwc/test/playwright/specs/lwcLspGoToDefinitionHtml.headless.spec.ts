@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -69,7 +69,13 @@ test('LWC LSP Go to Definition navigates from HTML property binding to JS class 
       await expect(jsTab, 'Go to Definition should activate the JS editor').toHaveAttribute('aria-selected', 'true', {
         timeout: 15_000
       });
-      await expect(page.locator('[id="status.editor.selection"]')).toHaveText(/Ln 4, Col 5\b/);
+      const declaration = page
+        .locator(`${EDITOR_WITH_URI}[data-uri$="${jsFile}"] .view-line`)
+        .filter({ hasText: /greeting\s*=/ });
+      // Monaco can add indentation while typing the fixture. Assert where the field actually starts.
+      await expect(page.locator('[id="status.editor.selection"]')).toHaveText(
+        `Ln 4, Col ${(await declaration.innerText()).indexOf('greeting') + 1}`
+      );
     });
 
     await validateNoCriticalErrors(test, consoleErrors, networkErrors);

@@ -21,7 +21,6 @@ junit*
 .eslintcache
 .gitignore
 esbuild.config.mjs
-jest.config.js
 tsconfig.json
 .eslint.json
 

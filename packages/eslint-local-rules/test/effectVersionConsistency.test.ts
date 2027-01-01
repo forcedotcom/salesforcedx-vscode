@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -122,6 +122,7 @@ describe('effect version consistency', () => {
   }, 15_000);
 
   it('rejects unreviewed Effect copies in reachable transitive dependencies', () => {
+    const rootEffectFile = resolvedEffect('package.json').file;
     const visited = new Set<string>();
     const violations = new Set<string>();
     const manifests = new Map<string, PackageJson>();
@@ -136,17 +137,16 @@ describe('effect version consistency', () => {
       const manifestFile = fs.realpathSync(file);
       const relativeFile = path.relative(REPO_ROOT, manifestFile).split(path.sep).join('/');
       const pkg = readManifest(manifestFile);
-      // Templates uses its own Effect runtime for GitHub downloads. Its public API returns plain values and Promises.
-      const templatesEffect = pkg.name === '@salesforce/templates' ? resolvedEffect(relativeFile) : undefined;
+      // Templates shares the root Effect runtime, including when called via the Effect 3 compatibility package.
       const expectedEffectFile =
-        templatesEffect?.file ??
-        (packageEffectVersions[relativeFile]?.effect === undefined
-          ? ownerEffectFile
-          : resolvedEffect(relativeFile).file);
+        pkg.name === '@salesforce/templates'
+          ? rootEffectFile
+          : packageEffectVersions[relativeFile]?.effect === undefined
+            ? ownerEffectFile
+            : resolvedEffect(relativeFile).file;
       const key = `${manifestFile}\0${expectedEffectFile}`;
       if (visited.has(key)) return;
       visited.add(key);
-      if (templatesEffect) expect(templatesEffect.version, relativeFile).toBe('4.2.0');
       if (pkg.name === 'effect') {
         if (manifestFile !== expectedEffectFile) {
           violations.add(
@@ -175,7 +175,6 @@ describe('effect version consistency', () => {
         }
       });
     };
-    const rootEffectFile = resolvedEffect('package.json').file;
     workspaceFiles.forEach(file => visit(path.join(REPO_ROOT, file), rootEffectFile));
     expect([...violations]).toEqual([]);
   }, 30_000);

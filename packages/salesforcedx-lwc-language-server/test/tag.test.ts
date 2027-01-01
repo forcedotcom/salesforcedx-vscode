@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -75,6 +75,29 @@ describe('Tag', () => {
       vi.mocked(sfdxFileSystemAccessor.getFileStat).mockResolvedValueOnce(FILE_STAT);
       const tag = await Effect.runPromise(createTag({ file: filepath }, sfdxFileSystemAccessor));
       expect(tag.updatedAt).toEqual(new Date(FILE_STAT.mtime));
+    });
+  });
+
+  describe('markup names', () => {
+    it.each([
+      ['foo2Bar', 'c-foo2-bar'],
+      ['todoItem', 'c-todo-item'],
+      ['my_component', 'c-my_component'],
+      ['myComp_name', 'c-my-comp_name'],
+      ['myURLValue', 'c-my-u-r-l-value']
+    ])('maps %s to LWC name %s', async (name, expected) => {
+      const tag = await Effect.runPromise(createTag({ file: join('lwc', name, `${name}.js`) }));
+      expect(getLwcName(tag)).toBe(expected);
+    });
+
+    it.each([
+      ['todo_item', 'c:todoItem'],
+      ['foo_2_bar', 'c:foo2Bar'],
+      ['myComponent', 'c:myComponent'],
+      ['myURLValue', 'c:myURLValue']
+    ])('maps %s to Aura name %s', async (name, expected) => {
+      const tag = await Effect.runPromise(createTag({ file: join('lwc', name, `${name}.js`) }));
+      expect(getAuraName(tag)).toBe(expected);
     });
   });
 

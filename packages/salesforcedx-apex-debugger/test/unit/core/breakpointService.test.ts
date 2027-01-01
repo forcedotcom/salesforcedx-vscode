@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -15,17 +15,9 @@ describe('breakpointService Unit Tests.', () => {
   const bpId = `${DEBUGGER_BREAKPOINT_ID_PREFIX}defabreakpoint`;
 
   let breakpointService: BreakpointService;
-  let fakeRequestService: VitestMockInstance;
-  let getEnvVarsMock: VitestMockInstance;
   let executeMock: VitestMockInstance;
   let getCmdResultMock: VitestMockInstance;
   beforeEach(() => {
-    getEnvVarsMock = vi.fn();
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    fakeRequestService = {
-      getEnvVars: getEnvVarsMock.mockReturnValue({})
-    } as any;
-
     executeMock = vi.fn().mockReturnValue(undefined);
     vi.spyOn(CliCommandExecutor.prototype, 'execute').mockImplementation(executeMock as any);
 
@@ -37,7 +29,7 @@ describe('breakpointService Unit Tests.', () => {
     getCmdResultMock = vi.fn();
     vi.spyOn(CommandOutput.prototype, 'getCmdResult').mockImplementation(getCmdResultMock as any);
 
-    breakpointService = new BreakpointService(fakeRequestService as any);
+    breakpointService = new BreakpointService({});
   });
 
   it('Should be able to construct an instance.', () => {

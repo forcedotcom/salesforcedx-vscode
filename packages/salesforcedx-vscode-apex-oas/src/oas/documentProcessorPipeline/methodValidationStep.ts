@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -9,11 +9,12 @@ import type { ProcessorInputOutput } from './processorStep';
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
-import { JSONPath } from 'jsonpath-plus';
+import { format } from 'node:util';
 import type { OpenAPIV3 } from 'openapi-types';
 import * as vscode from 'vscode';
 import { OasValidationFailed } from '../../errors';
 import { nls } from '../../messages/nls';
+import { visitObjects } from '../documentTraversal';
 
 const methodValidationDiagnosticCollection: vscode.DiagnosticCollection =
   vscode.languages.createDiagnosticCollection('OAS Method Validations');
@@ -24,8 +25,11 @@ const collectMethodMismatches = (
 ): vscode.Diagnostic[] => {
   const methodNameValues = Arr.dedupe(eligibleMethodNames);
   const methodNames = HashSet.fromIterable(methodNameValues);
-  // Use JSONPath to find all operationIds in the OAS document
-  const operationIdValues = Arr.dedupe(JSONPath<string[]>({ path: '$..operationId', json: oasYaml }));
+  const operationIdMatches: unknown[] = [];
+  visitObjects(node => {
+    if (Object.hasOwn(node, 'operationId')) operationIdMatches.push(node.operationId);
+  })(oasYaml);
+  const operationIdValues = Arr.dedupe(operationIdMatches);
   const operationIds = HashSet.fromIterable(operationIdValues);
 
   const methodNamesMissingFromDoc = HashSet.difference(methodNames, operationIds);
@@ -46,7 +50,7 @@ const collectMethodMismatches = (
       operationId =>
         new vscode.Diagnostic(
           new vscode.Range(0, 0, 0, 0),
-          nls.localize('ineligible_method_in_doc', operationId),
+          nls.localize('ineligible_method_in_doc', format('%s', operationId)),
           vscode.DiagnosticSeverity.Error
         )
     );

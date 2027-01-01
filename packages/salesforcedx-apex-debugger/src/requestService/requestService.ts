@@ -1,11 +1,19 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { configure, xhr, type XHROptions, type XHRResponse } from 'request-light';
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient';
+import * as Undici from '@effect/platform-node/Undici';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as HttpBody from 'effect/http/HttpBody';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as Match from 'effect/Match';
+import * as Schema from 'effect/Schema';
 import {
   CLIENT_ID,
   DEFAULT_CONNECTION_TIMEOUT_MS,
@@ -16,129 +24,111 @@ import {
 } from '../constants';
 import { type BaseCommand } from './baseCommand';
 
-// Right now have GET and POST (out of Query, GET, POST, PATCH, DELETE),
-// add any new ones needed as they are encountered. Note: when adding those
-// it'll be the responsibility of whomever added them to verify or change
-// anything in the arguments for the call to deal with them.
-export enum RestHttpMethodEnum {
-  Get = 'GET',
-  Post = 'POST'
-}
+class ProxyAgentError extends Schema.TaggedError<ProxyAgentError>()('ProxyAgentError', {
+  message: Schema.String,
+  cause: Schema.Unknown
+}) {}
 
-export class RequestService {
-  private _instanceUrl!: string;
-  private _accessToken!: string;
-  private _proxyUrl!: string;
-  private _proxyStrictSSL = false;
-  private _proxyAuthorization!: string;
-  private _connectionTimeoutMs: number = DEFAULT_CONNECTION_TIMEOUT_MS;
+class HttpResponseError extends Schema.TaggedError<HttpResponseError>()('HttpResponseError', {
+  message: Schema.String,
+  body: Schema.String
+}) {}
 
-  public getEnvVars(): NodeJS.ProcessEnv {
-    const envVars = { ...process.env };
-    const proxyUrl = this.proxyUrl;
-    if (proxyUrl) {
-      envVars[ENV_HTTP_PROXY] = proxyUrl;
-      envVars[ENV_HTTPS_PROXY] = proxyUrl;
-    }
-    const instanceUrl = this.instanceUrl;
-    if (instanceUrl) {
-      envVars[ENV_SF_ORG_INSTANCE_URL] = instanceUrl;
-    }
-    const sid = this.accessToken;
-    if (sid) {
-      envVars[ENV_SF_TARGET_ORG] = sid;
-    }
-    return envVars;
+export type RequestConfig = {
+  instanceUrl?: string;
+  accessToken?: string;
+  proxyUrl?: string;
+  proxyStrictSSL?: boolean;
+  proxyAuthorization?: string;
+  connectionTimeoutMs?: number;
+};
+
+export const createRequestConfig = (): RequestConfig => ({
+  proxyStrictSSL: false,
+  connectionTimeoutMs: DEFAULT_CONNECTION_TIMEOUT_MS
+});
+
+export const getRequestEnvVars = ({
+  proxyUrl,
+  instanceUrl,
+  accessToken
+}: Readonly<RequestConfig>): NodeJS.ProcessEnv => {
+  const envVars = { ...process.env };
+  if (proxyUrl) {
+    envVars[ENV_HTTP_PROXY] = proxyUrl;
+    envVars[ENV_HTTPS_PROXY] = proxyUrl;
   }
-
-  public get instanceUrl(): string {
-    return this._instanceUrl;
+  if (instanceUrl) {
+    envVars[ENV_SF_ORG_INSTANCE_URL] = instanceUrl;
   }
-
-  public set instanceUrl(instanceUrl: string) {
-    this._instanceUrl = instanceUrl;
+  if (accessToken) {
+    envVars[ENV_SF_TARGET_ORG] = accessToken;
   }
+  return envVars;
+};
 
-  public get accessToken(): string {
-    return this._accessToken;
-  }
-
-  public set accessToken(accessToken: string) {
-    this._accessToken = accessToken;
-  }
-
-  public get proxyUrl(): string {
-    return this._proxyUrl;
-  }
-
-  public set proxyUrl(proxyUrl: string) {
-    this._proxyUrl = proxyUrl;
-  }
-
-  public get proxyStrictSSL(): boolean {
-    return this._proxyStrictSSL;
-  }
-
-  public set proxyStrictSSL(proxyStrictSSL: boolean) {
-    this._proxyStrictSSL = proxyStrictSSL;
-  }
-
-  public get proxyAuthorization(): string {
-    return this._proxyAuthorization;
-  }
-
-  public set proxyAuthorization(proxyAuthorization: string) {
-    this._proxyAuthorization = proxyAuthorization;
-  }
-
-  public get connectionTimeoutMs(): number {
-    return this._connectionTimeoutMs || DEFAULT_CONNECTION_TIMEOUT_MS;
-  }
-
-  public set connectionTimeoutMs(connectionTimeoutMs: number) {
-    this._connectionTimeoutMs = connectionTimeoutMs;
-  }
-
-  // Execute defaults to POST
-  public async execute(
-    command: BaseCommand,
-    restHttpMethodEnum: RestHttpMethodEnum = RestHttpMethodEnum.Post
-  ): Promise<string> {
-    if (this.proxyUrl) {
-      configure(this._proxyUrl, this._proxyStrictSSL);
-    }
-    const urlElements = [this.instanceUrl, command.getCommandUrl()];
+export const executeRequest =
+  (config: Readonly<RequestConfig>) =>
+  (command: BaseCommand, method: 'GET' | 'POST' = 'POST'): Promise<string> => {
+    const urlElements = [config.instanceUrl, command.getCommandUrl()];
     const queryString = command.getQueryString();
     const requestUrl = !queryString ? urlElements.join('/') : urlElements.join('/').concat('?', queryString);
     const requestBody = command.getRequest();
-    const options: XHROptions = {
-      type: restHttpMethodEnum,
-      url: requestUrl,
-      timeout: this.connectionTimeoutMs,
+    const contentType = 'application/json;charset=utf-8';
+    const request = HttpClientRequest.make(method)(requestUrl, {
       headers: {
-        'Content-Type': 'application/json;charset=utf-8',
+        'Content-Type': contentType,
         Accept: 'application/json',
-        Authorization: `OAuth ${this.accessToken}`,
-        'Content-Length': requestBody ? String(Buffer.byteLength(requestBody, 'utf-8')) : '0',
+        Authorization: `OAuth ${config.accessToken}`,
         'Sforce-Call-Options': `client=${CLIENT_ID}`
       },
-      data: requestBody
-    };
+      body: requestBody ? HttpBody.text(requestBody, contentType) : undefined
+    });
 
-    if (this.proxyAuthorization && options.headers) {
-      options.headers['Proxy-Authorization'] = this.proxyAuthorization;
-    }
-
-    try {
-      const response = await this.sendRequest(options);
-      return response.responseText;
-    } catch (error) {
-      const xhrResponse: XHRResponse = error;
-      throw xhrResponse.responseText;
-    }
-  }
-
-  public async sendRequest(options: XHROptions): Promise<XHRResponse> {
-    return xhr(options);
-  }
-}
+    const { proxyUrl, proxyAuthorization, proxyStrictSSL, connectionTimeoutMs } = config;
+    const tls = { rejectUnauthorized: proxyStrictSSL };
+    const timeout = connectionTimeoutMs
+      ? Duration.millis(connectionTimeoutMs)
+      : Duration.millis(DEFAULT_CONNECTION_TIMEOUT_MS);
+    return Effect.gen(function* () {
+      const dispatcher = yield* proxyUrl
+        ? Effect.acquireRelease(
+            Effect.try({
+              try: () =>
+                new Undici.ProxyAgent({
+                  uri: proxyUrl,
+                  ...(proxyAuthorization ? { token: proxyAuthorization } : {}),
+                  proxyTls: tls,
+                  requestTls: tls
+                }),
+              catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
+            }),
+            agent => Effect.promise(() => agent.destroy())
+          )
+        : NodeHttpClient.makeDispatcher;
+      const client = yield* NodeHttpClient.makeUndici.pipe(
+        Effect.provideService(
+          NodeHttpClient.Dispatcher,
+          dispatcher.compose(Undici.interceptors.decompress({ skipErrorResponses: false }))
+        )
+      );
+      const response = yield* client.pipe(HttpClient.followRedirects(5), HttpClient.withScope).execute(request);
+      const body = yield* response.text;
+      return response.status >= 200 && response.status < 300
+        ? body
+        : yield* new HttpResponseError({ message: `HTTP request failed with status ${response.status}`, body });
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout(timeout),
+      Effect.mapError(error =>
+        Match.value(error).pipe(
+          Match.tags({
+            ProxyAgentError: ({ cause }) => String(cause),
+            HttpResponseError: ({ body }) => body
+          }),
+          Match.orElse(({ cause, message }) => (cause instanceof Error ? `${message}: ${cause.message}` : message))
+        )
+      ),
+      Effect.runPromise
+    );
+  };

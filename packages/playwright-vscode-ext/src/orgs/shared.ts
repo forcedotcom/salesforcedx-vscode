@@ -1,12 +1,13 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
 import type { OrgAuthResult, OrgDisplayResult, OrgDisplayUserResult } from './types';
-import { AuthInfo } from '@salesforce/core';
+import { readAuthFile } from '@salesforce/sf-core';
+import { ServicesLayer, SfCipherLayer, SfdxHomeLayer } from '@salesforce/sf-core/node';
 import * as Console from 'effect/Console';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
@@ -64,7 +65,10 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
   const userResponse = JSON.parse(
     (await execAsync(`sf org display user -o ${orgAlias} --json`, { env })).stdout
   ) as OrgDisplayUserResult;
-  const authFields = (await AuthInfo.create({ username: displayResponse.result.username })).getFields();
+  const authFields = await readAuthFile(displayResponse.result.username).pipe(
+    Effect.provide([ServicesLayer, SfCipherLayer, SfdxHomeLayer]),
+    Effect.runPromise
+  );
   const { username, orgId, instanceName, orgEdition, namespacePrefix, isDevHub, isScratch, isSandbox } = authFields;
 
   return {
@@ -73,11 +77,11 @@ export const getOrgAuthFields = async (orgAlias: string): Promise<OrgAuthResult>
     instanceApiVersion: displayResponse.result.apiVersion ?? authFields.instanceApiVersion ?? '64.0',
     sessionContext: {
       username,
-      orgId: orgId ?? userResponse.result.orgId,
+      orgId,
       userId: userResponse.result.id,
       instanceName,
       orgEdition,
-      // Core persists a confirmed no-namespace result as null; the Web Console setting uses strings.
+      // The CLI persists a confirmed no-namespace result as null; the Web Console setting uses strings.
       namespacePrefix: namespacePrefix === null ? '' : namespacePrefix,
       isDevHub,
       isScratch,

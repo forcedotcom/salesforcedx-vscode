@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -58,7 +58,7 @@ import { AuraDataProvider } from './auraDataProvider';
 import ComponentIndexer from './componentIndexer';
 import { TYPESCRIPT_SUPPORT_SETTING } from './constants';
 import { LWCWorkspaceContext } from './context/lwcContext';
-import { compileDocument as javascriptCompileDocument } from './javascript/compiler';
+import { compileDocument as javascriptCompileDocument, toVSCodeRange } from './javascript/compiler';
 import { LWCDataProvider } from './lwcDataProvider';
 import { nls } from './messages';
 
@@ -593,6 +593,15 @@ export class LwcServer {
           if (cursorInfo.range) return [Location.create(uri, cursorInfo.range)];
           return Result.try({
             try: () => {
+              // Open documents can be newer than the component index, especially just after bundle creation.
+              const script =
+                this.documents.get(uri.replace(/\.html$/, '.js')) ?? this.documents.get(uri.replace(/\.html$/, '.ts'));
+              if (script) {
+                const memberLocation = javascriptCompileDocument(script).metadata?.classMembers?.find(
+                  member => member.name === cursorInfo.name
+                )?.loc;
+                return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+              }
               if (!this.componentIndexer) {
                 Logger.warn('[onDefinition] Component indexer not available');
                 return [];

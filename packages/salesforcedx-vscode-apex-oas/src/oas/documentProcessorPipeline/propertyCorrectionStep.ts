@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -7,61 +7,111 @@
 
 import type { ProcessorInputOutput } from './processorStep';
 import * as Effect from 'effect/Effect';
-import { pipe } from 'effect/Function';
-import { JSONPath } from 'jsonpath-plus';
+import { isObject, isObjectOrArray } from 'effect/Predicate';
 import type { OpenAPIV3 } from 'openapi-types';
+import { childObjects } from '../documentTraversal';
 
-const ensureInfoVersionIsPresent = (oasDoc: OpenAPIV3.Document): OpenAPIV3.Document => ({
-  ...oasDoc,
-  info: { ...oasDoc.info, version: '1.0.0' }
+const httpMethods = {
+  get: true,
+  put: true,
+  post: true,
+  delete: true,
+  options: true,
+  head: true,
+  patch: true,
+  trace: true
+} satisfies Record<OpenAPIV3.HttpMethods, true>;
+
+const isHttpMethod = (key: string): key is keyof typeof httpMethods => Object.hasOwn(httpMethods, key);
+
+const pathDescription = 'Default description for the path.';
+const operationDescription = 'Default description for the operation.';
+const responseDescription = 'Default description for the response.';
+const parameterDescription = 'Default description for the parameter.';
+const requestBodyDescription = 'Default description for the requestBody.';
+const defaultResponseContent = (): NonNullable<OpenAPIV3.ResponseObject['content']> => ({
+  'application/json': { schema: { type: 'object' } }
 });
 
-const ensureDescriptionsAt =
-  (jsonPath: string, defaultDescription: string) =>
-  (oasDoc: OpenAPIV3.Document): OpenAPIV3.Document => {
-    const items = JSONPath<{ description?: string }[]>({ path: jsonPath, json: oasDoc });
-    items.forEach(item => {
-      if (item && typeof item === 'object' && (!Reflect.has(item, 'description') || !item.description)) {
-        item.description = defaultDescription;
-      }
-    });
-    return oasDoc;
-  };
-
-const ensureResponseContentsArePresent = (oasDoc: OpenAPIV3.Document): OpenAPIV3.Document => {
-  const responses = JSONPath<OpenAPIV3.ResponseObject[]>({ path: '$.paths[*][*].responses[*]', json: oasDoc });
-  responses.forEach(response => {
-    if (response && !response.content) {
-      response.content = { 'application/json': { schema: { type: 'object' } } };
-    }
-  });
-  return oasDoc;
+const setDefaultDescription = (value: Pick<OpenAPIV3.ParameterObject, 'description'>, description: string) => {
+  if (value.description) return;
+  value.description = description;
 };
 
-const ensureSecuritySectionsAreRemoved = (oasDoc: OpenAPIV3.Document): OpenAPIV3.Document => {
-  delete oasDoc.security;
-  const securityParents = JSONPath({ path: '$.paths.*.*.security', json: oasDoc, resultType: 'parent' });
-  securityParents.forEach((parent: { security?: unknown }) => {
-    if (parent && typeof parent === 'object') {
-      delete parent.security;
+// Preserve the defaults previously applied by the JSONPath wildcards, including on arrays and extensions.
+const describeWildcardMatch = (value: unknown, description: string) => {
+  if (isObjectOrArray(value) && (!('description' in value) || !value.description)) {
+    Object.assign(value, { description });
+  }
+};
+
+const correctWildcardResponse = (response: object) => {
+  describeWildcardMatch(response, responseDescription);
+  if (!('content' in response) || !response.content) Object.assign(response, { content: defaultResponseContent() });
+};
+
+const correctWildcardPathEntry = (entry: unknown) => {
+  describeWildcardMatch(entry, operationDescription);
+  if (!isObject(entry)) return;
+
+  childObjects(entry.responses).forEach(correctWildcardResponse);
+  childObjects(entry.parameters).forEach(parameter => describeWildcardMatch(parameter, parameterDescription));
+  describeWildcardMatch(entry.requestBody, requestBodyDescription);
+  delete entry.security;
+};
+
+// The previous correction also added these properties alongside $ref.
+type DescribedReference = OpenAPIV3.ReferenceObject & Pick<OpenAPIV3.ParameterObject, 'description'>;
+type ResponseWithDefaults = OpenAPIV3.ResponseObject | (DescribedReference & Pick<OpenAPIV3.ResponseObject, 'content'>);
+
+const describeParameterOrBody = (
+  value: OpenAPIV3.ParameterObject | OpenAPIV3.RequestBodyObject | DescribedReference | undefined,
+  description: string
+) => {
+  if (isObject(value)) setDefaultDescription(value, description);
+  else describeWildcardMatch(value, description);
+};
+
+const correctOperation = (operation: OpenAPIV3.OperationObject) => {
+  setDefaultDescription(operation, operationDescription);
+  Object.values(operation.responses ?? {}).forEach((response: ResponseWithDefaults) => {
+    if (!isObject(response)) {
+      if (isObjectOrArray(response)) correctWildcardResponse(response);
+      return;
     }
+    setDefaultDescription(response, responseDescription);
+    if (response.content) return;
+    response.content = defaultResponseContent();
   });
-  return oasDoc;
+  const { parameters, requestBody } = operation;
+  if (Array.isArray(parameters)) {
+    parameters.forEach(parameter => describeParameterOrBody(parameter, parameterDescription));
+  } else {
+    childObjects(parameters).forEach(parameter => describeWildcardMatch(parameter, parameterDescription));
+  }
+  describeParameterOrBody(requestBody, requestBodyDescription);
+  delete operation.security;
 };
 
 export const propertyCorrectionStep = Effect.fn('ApexOas.Process.propertyCorrection')(function* (
   input: ProcessorInputOutput
 ) {
-  const fixedOASDoc = pipe(
-    input.openAPIDoc,
-    ensureInfoVersionIsPresent,
-    ensureDescriptionsAt('$.paths[*]', 'Default description for the path.'),
-    ensureDescriptionsAt('$.paths[*][*]', 'Default description for the operation.'),
-    ensureDescriptionsAt('$.paths[*][*].responses[*]', 'Default description for the response.'),
-    ensureDescriptionsAt('$.paths[*][*].parameters[*]', 'Default description for the parameter.'),
-    ensureDescriptionsAt('$.paths[*][*].requestBody', 'Default description for the requestBody.'),
-    ensureResponseContentsArePresent,
-    ensureSecuritySectionsAreRemoved
-  );
-  return { ...input, openAPIDoc: fixedOASDoc };
+  const openAPIDoc = { ...input.openAPIDoc, info: { ...input.openAPIDoc.info, version: '1.0.0' } };
+  delete openAPIDoc.security;
+
+  Object.entries(openAPIDoc.paths ?? {}).forEach(([path, pathItem]) => {
+    if (!path.startsWith('/') || !isObject(pathItem)) {
+      describeWildcardMatch(pathItem, pathDescription);
+      childObjects(pathItem).forEach(correctWildcardPathEntry);
+      return;
+    }
+
+    setDefaultDescription(pathItem, pathDescription);
+    Object.entries(pathItem).forEach(([key, entry]) => {
+      const operation = isHttpMethod(key) ? pathItem[key] : undefined;
+      if (isObject(operation)) correctOperation(operation);
+      else correctWildcardPathEntry(entry);
+    });
+  });
+  return { ...input, openAPIDoc };
 });

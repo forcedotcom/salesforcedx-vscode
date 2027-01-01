@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -141,6 +141,15 @@ export {
   type MetadataListReadError
 } from './metadataDescribeService.js';
 export { QueryService, type QueryOptions, type QueryPageError, type QueryServiceResult } from './queryService.js';
+export {
+  RecordService,
+  RecordRequestError,
+  RecordRejectedError,
+  type Fields,
+  type RecordTarget,
+  type RecordById,
+  type RecordError
+} from './recordService.js';
 export {
   TransmogrifierService,
   type DescribeSObjectResult,

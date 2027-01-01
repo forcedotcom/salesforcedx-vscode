@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -28,7 +28,6 @@ import * as Option from 'effect/Option';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
-import * as ejs from 'ejs';
 import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
@@ -36,7 +35,7 @@ import { nls } from '../messages';
 import { jsconfigCore } from '../resources/core/jsconfigCore';
 import { settingsCore } from '../resources/core/settingsCore';
 import { jsconfigSfdx } from '../resources/sfdx/jsconfigSfdx';
-import { baseTsConfigJson, tsConfigTemplateJson } from '../resources/sfdx/tsconfig';
+import { baseTsConfigJson, getModuleTsConfig } from '../resources/sfdx/tsconfig';
 
 const AURA_EXTENSIONS = new Set(['.cmp', '.app', '.design', '.evt', '.intf', '.auradoc', '.tokens']);
 const IGNORED_STANDARD_WORKSPACE_DIRS = new Set(['node_modules', 'bin', 'target', 'jest-modules', 'repository', 'git']);
@@ -483,9 +482,6 @@ export class LWCWorkspaceContext {
         Effect.mapError(error => new UnknownError(error))
       );
 
-    // Write to the tsconfig.json in each module subdirectory
-    const tsConfigTemplate = JSON.stringify(tsConfigTemplateJson, null, 4);
-
     const forceignore = path.join(this.workspaceRoots[0], '.forceignore');
     // TODO: We should only be looking through modules that have TS files
     const modulesDirs = yield* Effect.tryPromise(() =>
@@ -500,13 +496,15 @@ export class LWCWorkspaceContext {
 
           // Check if tsconfig.json already exists to avoid overwriting user customizations
           if (!(yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(tsConfigPath)))) {
-            const content = yield* Effect.try(() =>
-              ejs.render(tsConfigTemplate, {
-                project_root: relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])
-              })
-            );
             yield* this.fileSystemAccessor
-              .updateFileContentEffect(tsConfigPath, content)
+              .updateFileContentEffect(
+                tsConfigPath,
+                JSON.stringify(
+                  getModuleTsConfig(relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])),
+                  null,
+                  4
+                )
+              )
               .pipe(Effect.mapError(error => new UnknownError(error)));
           }
           yield* updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor).pipe(

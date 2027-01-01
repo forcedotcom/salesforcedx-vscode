@@ -1,25 +1,23 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { AuthFields, Org } from '@salesforce/core';
+import type { AuthFields } from '@salesforce/sf-core';
 
-export type OrgAuthResult = Required<Pick<AuthFields, 'instanceUrl' | 'accessToken' | 'instanceApiVersion'>> & {
+export type OrgAuthResult = {
+  instanceUrl: OrgDisplayFields['instanceUrl'];
+  accessToken: string;
+  instanceApiVersion: string;
   sessionContext: Pick<
-    AuthFields,
-    | 'username'
-    | 'orgId'
-    | 'userId'
-    | Org.Fields.INSTANCE_NAME
-    | Org.Fields.ORG_EDITION
-    | Org.Fields.NAMESPACE_PREFIX
-    | 'isDevHub'
-    | Org.Fields.IS_SCRATCH
-    | Org.Fields.IS_SANDBOX
-  >;
+    typeof AuthFields.Type,
+    'username' | 'orgId' | 'instanceName' | 'orgEdition' | 'isDevHub' | 'isScratch' | 'isSandbox'
+  > & {
+    userId?: OrgDisplayUserResult['result']['id'];
+    namespacePrefix?: string;
+  };
 };
 
 type OrgDisplayFields = {

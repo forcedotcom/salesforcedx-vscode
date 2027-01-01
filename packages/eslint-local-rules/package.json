@@ -64,6 +64,7 @@
         "src/**/*.ts",
         "tsconfig.json",
         "../../tsconfig.common.json",
+        "../../pnpm-workspace.yaml",
         "package.json"
       ],
       "output": [
@@ -150,14 +151,14 @@
   },
   "dependencies": {
     "@humanwhocodes/momoa": "^3.3.10",
-    "@typescript-eslint/parser": "^8.75.0",
-    "@typescript-eslint/utils": "^8.75.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "@typescript-eslint/utils": "^8.77.0",
     "effect": "^4.2.2",
     "typescript": "6.0.3"
   },
   "devDependencies": {
     "@types/eslint": "^9.0.0",
     "@types/estree": "^1.0.0",
-    "@typescript-eslint/rule-tester": "^8.75.0"
+    "@typescript-eslint/rule-tester": "^8.77.0"
   }
 }
