@@ -6,6 +6,7 @@
  */
 
 import { Dispatcher, layerUndiciNoDispatcher } from '@effect/platform-node/NodeHttpClient';
+import { EnvHttpProxyAgent } from '@effect/platform-node/Undici';
 import { ApiVersion } from '@salesforce/effect-schemas/branded';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import { CometdClient, NewEventsOnly, type Session, Sessions } from '@salesforce/sf-core';
@@ -15,7 +16,6 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
-import { EnvHttpProxyAgent } from 'undici';
 import { type RequestConfig } from '../requestService/requestService';
 import { decodeDebuggerEnvelope, type DebuggerMessage } from './debuggerEvent';
 
