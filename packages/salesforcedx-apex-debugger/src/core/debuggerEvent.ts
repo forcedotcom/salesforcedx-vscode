@@ -22,31 +22,34 @@ const optionalDebuggerField = <S extends Schema.Top>(schema: S) =>
   );
 
 const optionalString = optionalDebuggerField(Schema.String);
-const ApexDebuggerEvent = Schema.Struct({
-  SessionId: Schema.String,
-  Type: Schema.Literals([
-    'ApexException',
-    'Debug',
-    'HeartBeat',
-    'LogLine',
-    'OrgChange',
-    'Ready',
-    'RequestStarted',
-    'RequestFinished',
-    'Resumed',
-    'SessionTerminated',
-    'Stopped',
-    'SystemInfo',
-    'SystemGack',
-    'SystemWarning'
-  ]),
-  RequestId: optionalString,
-  BreakpointId: optionalString,
-  Description: optionalString,
-  FileName: optionalString,
-  Line: optionalDebuggerField(Schema.Int),
-  Stacktrace: optionalString
-});
+const debuggerEvent = <const Type extends string>(type: Type) =>
+  Schema.Struct({
+    SessionId: Schema.String,
+    Type: Schema.tag(type),
+    RequestId: optionalString,
+    BreakpointId: optionalString,
+    Description: optionalString,
+    FileName: optionalString,
+    Line: optionalDebuggerField(Schema.Int),
+    Stacktrace: optionalString
+  });
+
+export const ApexDebuggerEvent = Schema.Union([
+  debuggerEvent('ApexException'),
+  debuggerEvent('Debug'),
+  debuggerEvent('HeartBeat'),
+  debuggerEvent('LogLine'),
+  debuggerEvent('OrgChange'),
+  debuggerEvent('Ready'),
+  debuggerEvent('RequestStarted'),
+  debuggerEvent('RequestFinished'),
+  debuggerEvent('Resumed'),
+  debuggerEvent('SessionTerminated'),
+  debuggerEvent('Stopped'),
+  debuggerEvent('SystemInfo'),
+  debuggerEvent('SystemGack'),
+  debuggerEvent('SystemWarning')
+]).pipe(Schema.toTaggedUnion('Type'));
 
 const DebuggerEnvelope = CometdPushTopicEvent(ApexDebuggerEvent);
 

@@ -63,7 +63,7 @@ import {
   TRIGGER_EXCEPTION_PREFIX
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
-import { type DebuggerMessage } from '../core/debuggerEvent';
+import { ApexDebuggerEvent, type DebuggerMessage } from '../core/debuggerEvent';
 import { SessionService } from '../core/sessionService';
 import { StreamingService } from '../core/streamingService';
 import { extractJsonObject } from '../extractJsonObject';
@@ -1324,51 +1324,22 @@ export class ApexDebug extends LoggingDebugSession {
   }
 
   private dispatchEvent(message: DebuggerMessage): void {
-    switch (message.sobject.Type) {
-      case 'ApexException': {
-        this.handleApexException(message);
-        break;
-      }
-      case 'Debug': {
-        this.handleDebug(message);
-        break;
-      }
-      case 'RequestFinished': {
-        this.handleRequestFinished(message);
-        break;
-      }
-      case 'RequestStarted': {
-        this.handleRequestStarted(message);
-        break;
-      }
-      case 'Resumed': {
-        this.handleResumed(message);
-        break;
-      }
-      case 'SessionTerminated': {
-        this.handleSessionTerminated(message);
-        break;
-      }
-      case 'Stopped': {
-        this.handleStopped(message);
-        break;
-      }
-      case 'SystemGack': {
-        this.handleSystemGack(message);
-        break;
-      }
-      case 'SystemInfo': {
-        this.handleSystemInfo(message);
-        break;
-      }
-      case 'SystemWarning': {
-        this.handleSystemWarning(message);
-        break;
-      }
-      default: {
-        break;
-      }
-    }
+    ApexDebuggerEvent.match(message.sobject, {
+      ApexException: () => this.handleApexException(message),
+      Debug: () => this.handleDebug(message),
+      HeartBeat: () => undefined,
+      LogLine: () => undefined,
+      OrgChange: () => undefined,
+      Ready: () => undefined,
+      RequestStarted: () => this.handleRequestStarted(message),
+      RequestFinished: () => this.handleRequestFinished(message),
+      Resumed: () => this.handleResumed(message),
+      SessionTerminated: () => this.handleSessionTerminated(message),
+      Stopped: () => this.handleStopped(message),
+      SystemInfo: () => this.handleSystemInfo(message),
+      SystemGack: () => this.handleSystemGack(message),
+      SystemWarning: () => this.handleSystemWarning(message)
+    });
   }
 
   public logEvent(message: DebuggerMessage): void {
