@@ -13,6 +13,7 @@ import * as HttpBody from 'effect/http/HttpBody';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Match from 'effect/Match';
+import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import { CLIENT_ID, DEFAULT_CONNECTION_TIMEOUT_MS } from '../constants';
 import { type BaseCommand } from './baseCommand';
@@ -100,7 +101,7 @@ export const executeRequest =
             ProxyAgentError: ({ cause }) => String(cause),
             HttpResponseError: ({ body }) => body
           }),
-          Match.orElse(({ cause, message }) => (cause instanceof Error ? `${message}: ${cause.message}` : message))
+          Match.orElse(({ cause, message }) => (isError(cause) ? `${message}: ${cause.message}` : message))
         )
       ),
       Effect.runPromise

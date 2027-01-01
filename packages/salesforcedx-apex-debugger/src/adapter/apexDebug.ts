@@ -33,7 +33,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
-import { isNull, isTagged } from 'effect/Predicate';
+import { isError, isNull, isTagged } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import * as Result from 'effect/Result';
 import * as os from 'node:os';
@@ -1269,7 +1269,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (error === undefined) {
       return;
     }
-    if (!(error instanceof Error)) {
+    if (!isError(error)) {
       response.message = nls.localize('unexpected_error_help_text');
       this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${String(error)}`);
       return;

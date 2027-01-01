@@ -629,6 +629,7 @@ export default [
       'scripts/aura/*.{mts,ts}',
       'packages/salesforcedx-aura-language-server/**/*.{ts,mts}',
       'packages/effect-octokit/**/*.ts',
+      'packages/salesforcedx-apex-debugger/**/*.ts',
       'packages/salesforcedx-lightning-lsp-common/**/*.ts',
       'packages/salesforcedx-vscode-apex/**/*.ts',
       'packages/salesforcedx-vscode-apex-debugger/**/*.ts',
