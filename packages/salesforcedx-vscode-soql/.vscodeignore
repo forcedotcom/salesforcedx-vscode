@@ -24,7 +24,6 @@ scripts/**
 .eslintcache
 .gitignore
 esbuild.config.mjs
-jest.config.js
 tsconfig.json
 tsconfig.lit.json
 .eslint.json

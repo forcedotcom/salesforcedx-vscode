@@ -350,7 +350,7 @@ git commit -m "feat(lwc): add runActiveEditorFile convenience method"
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -400,7 +400,7 @@ Expected: FAIL — current implementation calls `TestRunner`/`executeAsSfTask`, 
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -452,7 +452,7 @@ git commit -m "feat(lwc): route LWC test run commands through the test controlle
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -502,7 +502,7 @@ Expected: FAIL — current code routes via `TestRunner`, not controller.
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -817,7 +817,7 @@ git commit -m "feat(lwc): expose watch toggle on LWC test controller"
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -867,7 +867,7 @@ Expected: FAIL — current handlers call `testWatcher`.
 
 ```typescript
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause

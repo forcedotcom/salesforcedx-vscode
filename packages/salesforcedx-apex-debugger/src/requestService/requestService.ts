@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -27,101 +27,55 @@ class HttpResponseError extends Schema.TaggedError<HttpResponseError>()('HttpRes
   body: Schema.String
 }) {}
 
-// Right now have GET and POST (out of Query, GET, POST, PATCH, DELETE),
-// add any new ones needed as they are encountered. Note: when adding those
-// it'll be the responsibility of whomever added them to verify or change
-// anything in the arguments for the call to deal with them.
-export enum RestHttpMethodEnum {
-  Get = 'GET',
-  Post = 'POST'
-}
+export type RequestConfig = {
+  instanceUrl?: string;
+  accessToken?: string;
+  proxyUrl?: string;
+  proxyStrictSSL?: boolean;
+  proxyAuthorization?: string;
+  connectionTimeoutMs?: number;
+};
 
-export class RequestService {
-  private _instanceUrl!: string;
-  private _accessToken!: string;
-  private _proxyUrl!: string;
-  private _proxyStrictSSL = false;
-  private _proxyAuthorization!: string;
-  private _connectionTimeoutMs: number = DEFAULT_CONNECTION_TIMEOUT_MS;
+export const createRequestConfig = (): RequestConfig => ({
+  proxyStrictSSL: false,
+  connectionTimeoutMs: DEFAULT_CONNECTION_TIMEOUT_MS
+});
 
-  public get instanceUrl(): string {
-    return this._instanceUrl;
-  }
-
-  public set instanceUrl(instanceUrl: string) {
-    this._instanceUrl = instanceUrl;
-  }
-
-  public get accessToken(): string {
-    return this._accessToken;
-  }
-
-  public set accessToken(accessToken: string) {
-    this._accessToken = accessToken;
-  }
-
-  public get proxyUrl(): string {
-    return this._proxyUrl;
-  }
-
-  public set proxyUrl(proxyUrl: string) {
-    this._proxyUrl = proxyUrl;
-  }
-
-  public get proxyStrictSSL(): boolean {
-    return this._proxyStrictSSL;
-  }
-
-  public set proxyStrictSSL(proxyStrictSSL: boolean) {
-    this._proxyStrictSSL = proxyStrictSSL;
-  }
-
-  public get proxyAuthorization(): string {
-    return this._proxyAuthorization;
-  }
-
-  public set proxyAuthorization(proxyAuthorization: string) {
-    this._proxyAuthorization = proxyAuthorization;
-  }
-
-  public get connectionTimeoutMs(): number {
-    return this._connectionTimeoutMs || DEFAULT_CONNECTION_TIMEOUT_MS;
-  }
-
-  public set connectionTimeoutMs(connectionTimeoutMs: number) {
-    this._connectionTimeoutMs = connectionTimeoutMs;
-  }
-
-  // Execute defaults to POST
-  public execute(
-    command: BaseCommand,
-    restHttpMethodEnum: RestHttpMethodEnum = RestHttpMethodEnum.Post
-  ): Promise<string> {
-    const urlElements = [this.instanceUrl, command.getCommandUrl()];
+export const executeRequest =
+  (config: Readonly<RequestConfig>) =>
+  (command: BaseCommand, method: 'GET' | 'POST' = 'POST'): Promise<string> => {
+    const urlElements = [config.instanceUrl, command.getCommandUrl()];
     const queryString = command.getQueryString();
     const requestUrl = !queryString ? urlElements.join('/') : urlElements.join('/').concat('?', queryString);
     const requestBody = command.getRequest();
     const contentType = 'application/json;charset=utf-8';
-    const request = HttpClientRequest.make(restHttpMethodEnum)(requestUrl, {
+    const request = HttpClientRequest.make(method)(requestUrl, {
       headers: {
         'Content-Type': contentType,
         Accept: 'application/json',
-        Authorization: `OAuth ${this.accessToken}`,
+        Authorization: `OAuth ${config.accessToken}`,
         'Sforce-Call-Options': `client=${CLIENT_ID}`
       },
       body: requestBody ? HttpBody.text(requestBody, contentType) : undefined
     });
 
-    const proxyUrl = this.proxyUrl;
-    const proxyAuthorization = this.proxyAuthorization || undefined;
-    const tls = { rejectUnauthorized: this.proxyStrictSSL };
+    const { proxyUrl, proxyAuthorization, proxyStrictSSL, connectionTimeoutMs } = config;
+    const tls = { rejectUnauthorized: proxyStrictSSL };
+    const timeout = connectionTimeoutMs
+      ? Duration.millis(connectionTimeoutMs)
+      : Duration.millis(DEFAULT_CONNECTION_TIMEOUT_MS);
     return Effect.gen(function* () {
       const dispatcher = yield* Effect.acquireRelease(
         Effect.try({
           try: () =>
             proxyUrl
-              ? new Undici.ProxyAgent({ uri: proxyUrl, token: proxyAuthorization, proxyTls: tls, requestTls: tls })
-              : new Undici.EnvHttpProxyAgent({ token: proxyAuthorization }),
+              ? new Undici.ProxyAgent({
+                  uri: proxyUrl,
+                  ...(proxyAuthorization ? { token: proxyAuthorization } : {}),
+                  proxyTls: tls,
+                  requestTls: tls
+                })
+              : new Undici.EnvHttpProxyAgent({ ...(proxyAuthorization ? { token: proxyAuthorization } : {}) }),
           catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
         }),
         agent => Effect.promise(() => agent.destroy())
@@ -139,7 +93,7 @@ export class RequestService {
         : yield* new HttpResponseError({ message: `HTTP request failed with status ${response.status}`, body });
     }).pipe(
       Effect.scoped,
-      Effect.timeout(Duration.millis(this.connectionTimeoutMs)),
+      Effect.timeout(timeout),
       Effect.mapError(error =>
         Match.value(error).pipe(
           Match.tags({
@@ -151,5 +105,4 @@ export class RequestService {
       ),
       Effect.runPromise
     );
-  }
-}
+  };

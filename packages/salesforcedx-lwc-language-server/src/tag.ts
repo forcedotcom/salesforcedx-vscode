@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -12,9 +12,9 @@ import {
   Logger
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
-import { camelCase, paramCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
 import * as Option from 'effect/Option';
+import * as String from 'effect/String';
 
 import * as path from 'node:path';
 import { Location, Position, Range } from 'vscode-languageserver';
@@ -110,12 +110,12 @@ export const createTag = async (attributes: TagAttrs, fileSystemAccessor?: LspFi
 export const getTagName = (tag: Tag): string => path.parse(tag.file).name;
 
 // Utility function to get aura name
-export const getAuraName = (tag: Tag): string => `c:${camelCase(getTagName(tag))}`;
+export const getAuraName = (tag: Tag): string => `c:${String.snakeToCamel(getTagName(tag))}`;
 
 // Utility function to get LWC name
 export const getLwcName = (tag: Tag): string => {
   const name = getTagName(tag);
-  return name.includes('_') ? `c-${name}` : `c-${paramCase(name)}`;
+  return `c-${name.replaceAll(/([A-Z])/g, '-$1').toLowerCase()}`;
 };
 
 // Utility function to get LWC typings name

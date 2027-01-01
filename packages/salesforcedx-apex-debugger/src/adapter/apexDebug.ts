@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -69,7 +69,7 @@ import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuil
 import { StreamingService } from '../core/streamingService';
 import { makeToolingRuntime } from '../core/toolingRuntime';
 import { nls } from '../messages';
-import { RequestService } from '../requestService/requestService';
+import { createRequestConfig, executeRequest } from '../requestService/requestService';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../workspaceSettings';
 
@@ -456,7 +456,8 @@ export class MapTupleContainer implements VariableContainer {
 }
 
 export class ApexDebug extends LoggingDebugSession {
-  protected myRequestService = new RequestService();
+  // Keep the same config object as launch resolves workspace settings and org credentials.
+  protected readonly requestConfig = createRequestConfig();
   protected mySessionService!: SessionService;
   protected myBreakpointService!: BreakpointService;
   protected myStreamingService = StreamingService.getInstance();
@@ -583,10 +584,10 @@ export class ApexDebug extends LoggingDebugSession {
     }
     try {
       const isv = args.connectType === CONNECT_TYPE_ISV_DEBUGGER;
-      const runtime = makeToolingRuntime(args.salesforceProject, this.myRequestService.proxyUrl);
+      const runtime = makeToolingRuntime(args.salesforceProject, this.requestConfig.proxyUrl);
       this.toolingRuntime = runtime;
+      const credentials = isv ? await runtime.runPromise(getIsvDebuggerCredentials()) : Option.none();
       if (isv) {
-        const credentials = await runtime.runPromise(getIsvDebuggerCredentials());
         if (Option.isNone(credentials)) {
           response.message = nls.localize('invalid_isv_project_config');
           // telemetry for the case where the org-isv-debugger-sid and/or org-isv-debugger-url config variable is not set
@@ -598,8 +599,8 @@ export class ApexDebug extends LoggingDebugSession {
           );
           return this.sendResponse(response);
         }
-        this.myRequestService.instanceUrl = credentials.value.instanceUrl;
-        this.myRequestService.accessToken = credentials.value.accessToken;
+        this.requestConfig.instanceUrl = credentials.value.instanceUrl;
+        this.requestConfig.accessToken = credentials.value.accessToken;
       } else {
         const session = await resolveOrg({ default: true }, args.salesforceProject).pipe(
           Effect.flatMap(org => Sessions.use(sessions => sessions.session(org))),
@@ -616,8 +617,8 @@ export class ApexDebug extends LoggingDebugSession {
           return this.sendResponse(response);
         }
         this.toolingSession = session.success;
-        this.myRequestService.instanceUrl = this.toolingSession.instanceUrl.origin;
-        this.myRequestService.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
+        this.requestConfig.instanceUrl = this.toolingSession.instanceUrl.origin;
+        this.requestConfig.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
       }
 
       const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
@@ -625,8 +626,8 @@ export class ApexDebug extends LoggingDebugSession {
         return this.sendResponse(response);
       }
 
-      if (isv) {
-        const { instanceUrl, accessToken } = this.myRequestService;
+      if (Option.isSome(credentials)) {
+        const { instanceUrl, accessToken } = credentials.value;
         this.toolingSession = await runtime.runPromise(
           Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
         );
@@ -708,10 +709,10 @@ export class ApexDebug extends LoggingDebugSession {
   private initBreakpointSessionServices(args: LaunchRequestArguments): void {
     if (args?.workspaceSettings) {
       const workspaceSettings: WorkspaceSettings = args.workspaceSettings;
-      this.myRequestService.proxyUrl = workspaceSettings.proxyUrl;
-      this.myRequestService.proxyStrictSSL = workspaceSettings.proxyStrictSSL;
-      this.myRequestService.proxyAuthorization = workspaceSettings.proxyAuth;
-      this.myRequestService.connectionTimeoutMs = workspaceSettings.connectionTimeoutMs;
+      this.requestConfig.proxyUrl = workspaceSettings.proxyUrl;
+      this.requestConfig.proxyStrictSSL = workspaceSettings.proxyStrictSSL;
+      this.requestConfig.proxyAuthorization = workspaceSettings.proxyAuth;
+      this.requestConfig.connectionTimeoutMs = workspaceSettings.connectionTimeoutMs;
     }
 
     // initialize services
@@ -845,7 +846,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new RunCommand(requestId));
+        await executeRequest(this.requestConfig)(new RunCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -860,7 +861,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepOverCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepOverCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -877,7 +878,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepIntoCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepIntoCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -894,7 +895,7 @@ export class ApexDebug extends LoggingDebugSession {
     if (this.requestThreads.has(args.threadId)) {
       const requestId = this.requestThreads.get(args.threadId)!;
       try {
-        await this.myRequestService.execute(new StepOutCommand(requestId));
+        await executeRequest(this.requestConfig)(new StepOutCommand(requestId));
         response.success = true;
       } catch (error) {
         response.message = error.message;
@@ -929,7 +930,7 @@ export class ApexDebug extends LoggingDebugSession {
           TRACE_CATEGORY_VARIABLES,
           `stackTraceRequest: args threadId=${args.threadId} startFrame=${args.startFrame} levels=${args.levels}`
         );
-        const responseString = await this.myRequestService.execute(new StateCommand(requestId));
+        const responseString = await executeRequest(this.requestConfig)(new StateCommand(requestId));
         return responseString;
       });
       const stateRespObj: DebuggerResponse = JSON.parse(stateResponse);
@@ -1098,7 +1099,7 @@ export class ApexDebug extends LoggingDebugSession {
   }
 
   public async fetchFrameVariables(frameInfo: ApexDebugStackFrameInfo): Promise<void> {
-    const frameResponse = await this.myRequestService.execute(
+    const frameResponse = await executeRequest(this.requestConfig)(
       new FrameCommand(frameInfo.requestId, frameInfo.frameNumber)
     );
     const frameRespObj: DebuggerResponse = JSON.parse(frameResponse);
@@ -1207,7 +1208,7 @@ export class ApexDebug extends LoggingDebugSession {
       TRACE_CATEGORY_VARIABLES,
       `fetchReferences: fetching references with apexIds=${apexIds} (request ${requestId})`
     );
-    const referencesResponse = await this.myRequestService.execute(new ReferencesCommand(requestId, ...apexIds));
+    const referencesResponse = await executeRequest(this.requestConfig)(new ReferencesCommand(requestId, ...apexIds));
     const referencesResponseObj: DebuggerResponse = JSON.parse(referencesResponse);
     if (referencesResponseObj.referencesResponse?.references?.references) {
       this.populateReferences(referencesResponseObj.referencesResponse.references.references, requestId);
@@ -1307,12 +1308,7 @@ export class ApexDebug extends LoggingDebugSession {
     const systemChannelInfo = clientInfos[0];
     const userChannelInfo = clientInfos[1];
 
-    return await this.myStreamingService.subscribe(
-      projectPath,
-      this.myRequestService,
-      systemChannelInfo,
-      userChannelInfo
-    );
+    return await this.myStreamingService.subscribe(projectPath, this.requestConfig, systemChannelInfo, userChannelInfo);
   }
 
   public handleEvent(message: DebuggerMessage): void {

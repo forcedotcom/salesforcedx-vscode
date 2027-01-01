@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -9,7 +9,6 @@ import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '@salesforce/salesforcedx-apex-debugger';
 import { query, Sessions, update } from '@salesforce/sf-core';
 
-import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -48,34 +47,30 @@ export class DebuggerSessionUpdateError extends Schema.TaggedError<DebuggerSessi
 const COMMAND: ProgressAndSuccessCommandKey = 'SFDX: Stop Apex Debugger Session';
 
 const SessionRow = Schema.Struct({ Id: Schema.String });
+const IsvSessionRow = Schema.Struct({ Id: SalesforceId });
 const SESSION_SOQL = "SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active' LIMIT 1";
-const APEX_DEBUGGER_SESSION = 'ApexDebuggerSession';
 
 const queryError = (e: unknown) => new DebuggerSessionQueryError({ message: getMessageFromError(e) });
 const updateError = (e: unknown) => new DebuggerSessionUpdateError({ message: getMessageFromError(e) });
 
-const detachIsvSession = Effect.fn('detachIsvSession')(function* (accessToken: string, instanceUrl: string) {
-  const session = yield* Effect.try(() => new URL(instanceUrl)).pipe(
-    Effect.flatMap(url => Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: url, accessToken }))),
+const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(function* (accessToken: string, isvUrl: string) {
+  const instanceUrl = yield* Effect.try({ try: () => new URL(isvUrl), catch: queryError });
+  const session = yield* Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl, accessToken })).pipe(
     Effect.mapError(queryError)
   );
-  const record = yield* query(session, {
-    soql: SESSION_SOQL,
-    tooling: true,
-    schema: Schema.Struct({ Id: SalesforceId })
-  }).pipe(
-    Effect.flatMap(result => Stream.runHead(result.records)),
+  const activeSession = yield* query(session, { soql: SESSION_SOQL, tooling: true, schema: IsvSessionRow }).pipe(
+    Effect.flatMap(({ records }) => Stream.runHead(records)),
     Effect.mapError(queryError)
   );
-  return yield* Option.match(record, {
-    onNone: () => Effect.succeed(false as const),
+  return yield* Option.match(activeSession, {
+    onNone: () => Effect.succeed(false),
     onSome: ({ Id }) =>
       update(session, {
-        sObject: APEX_DEBUGGER_SESSION,
-        tooling: true,
+        sObject: 'ApexDebuggerSession',
         recordId: Id,
+        tooling: true,
         fields: { Status: 'Detach' }
-      }).pipe(Effect.mapError(updateError), Effect.as(true as const))
+      }).pipe(Effect.mapError(updateError), Effect.as(true))
   });
 }, Effect.scoped);
 
@@ -93,24 +88,24 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
   const isvSid = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_SID);
   const isvUrl = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_URL);
 
-  // QueryService resolves configured orgs, not sessions supplied by ISV Debugger configuration.
-  const detach = Effect.gen(function* () {
+  const stopSession = Effect.gen(function* () {
     if (isvSid && isvUrl) {
-      return yield* detachIsvSession(isvSid, isvUrl);
+      return yield* stopIsvDebuggerSession(isvSid, isvUrl);
     }
     const conn = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
-    const queryService = yield* api.v2.services.QueryService;
-    const records = yield* queryService.query({ soql: SESSION_SOQL, tooling: true }, SessionRow).pipe(
-      Effect.flatMap(result => Stream.runCollect(result.records)),
+    const activeSession = yield* api.v2.services.QueryService.use(service =>
+      service.query({ soql: SESSION_SOQL, tooling: true }, SessionRow)
+    ).pipe(
+      Effect.flatMap(({ records }) => Stream.runHead(records)),
       Effect.mapError(queryError)
     );
-    return yield* Option.match(Array.head(records), {
-      onNone: () => Effect.succeed(false as const),
+    return yield* Option.match(activeSession, {
+      onNone: () => Effect.succeed(false),
       onSome: ({ Id }) =>
         Effect.tryPromise({
-          try: () => conn.tooling.sobject(APEX_DEBUGGER_SESSION).update({ Id, Status: 'Detach' }),
+          try: () => conn.tooling.sobject('ApexDebuggerSession').update({ Id, Status: 'Detach' }),
           catch: updateError
-        }).pipe(Effect.as(true as const))
+        }).pipe(Effect.as(true))
     });
   });
 
@@ -119,7 +114,7 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
     promptService: api.v2.services.PromptService
   }).pipe(
     Effect.flatMap(({ progressLocation, promptService }) =>
-      detach.pipe(
+      stopSession.pipe(
         Effect.tap(stopped =>
           notificationMode.showSuccessNotification(
             COMMAND,

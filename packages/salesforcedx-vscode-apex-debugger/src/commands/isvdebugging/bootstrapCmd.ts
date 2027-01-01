@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -34,11 +34,8 @@ type InstalledPackageInfo = {
 const ISVDEBUGGER = 'isvdebuggermdapitmp';
 const INSTALLED_PACKAGES = 'installed-packages';
 const PACKAGE_XML = 'package.xml';
-
-/** `.sfdx/tools`, relative to a project root. bootstrap is the only consumer of this shape (the retrieve CLI
- * flags below want it project-relative, not the absolute workspace-anchored ProjectService.getToolsFolder),
- * so it lives here. */
-const RELATIVE_TOOLS_FOLDER = '.sfdx/tools';
+// The retrieve CLI flags resolve these paths relative to the generated project's cwd.
+const RELATIVE_TOOLS_FOLDER = path.join('.sfdx', 'tools');
 
 /** `sf project retrieve start` (org-wide ApexClass/ApexTrigger + per-package source) routinely runs several
  * minutes on real subscriber orgs; simpleExec's default 30s timeout would kill bootstrap mid-flow. Override it

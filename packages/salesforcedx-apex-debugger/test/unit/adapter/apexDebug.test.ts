@@ -1,12 +1,12 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 // This is only done in tests because we are mocking things
 
-import { vi, type MockInstance as VitestMockInstance } from 'vitest';
+import { vi, type Mock, type MockInstance as VitestMockInstance } from 'vitest';
 import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
 import { SfCipher, SfdxHome } from '@salesforce/sf-core';
@@ -35,7 +35,6 @@ import { RunCommand } from '../../../src/commands/runCommand';
 import { StateCommand } from '../../../src/commands/stateCommand';
 import { StepIntoCommand, StepOutCommand, StepOverCommand } from '../../../src/commands/stepCommands';
 import {
-  DEFAULT_CONNECTION_TIMEOUT_MS,
   DEFAULT_IDLE_TIMEOUT_MS,
   DEFAULT_IDLE_WARN1_MS,
   DEFAULT_IDLE_WARN2_MS,
@@ -63,7 +62,7 @@ import { toolingHttpLayer } from '../../../src/core/toolingHttpLayer';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../../../src/vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../../../src/workspaceSettings';
 import { nls } from '../../../src/messages';
-import { RequestService } from '../../../src/requestService/requestService';
+import * as debuggerRequests from '../../../src/requestService/requestService';
 import { ApexDebugForTest } from './apexDebugForTest';
 import { DummyContainer, newStringValue } from './apexDebugVariablesHandling.test';
 
@@ -173,7 +172,7 @@ describe('Interactive debugger adapter - unit', () => {
 
   beforeEach(async () => {
     await writeJson(projectConfig, { 'target-org': 'test-org' });
-    adapter = new ApexDebugForTest(new RequestService());
+    adapter = new ApexDebugForTest();
     toolingResponse.mockReset().mockImplementation(apiVersions);
     vi.mocked(toolingHttpLayer).mockReturnValue(
       Layer.succeed(
@@ -429,8 +428,8 @@ describe('Interactive debugger adapter - unit', () => {
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(adapter.getRequestService().accessToken).toBe('123');
-      expect(adapter.getRequestService().instanceUrl).toBe('https://isv.example.com');
+      expect(adapter.getRequestConfig().accessToken).toBe('123');
+      expect(adapter.getRequestConfig().instanceUrl).toBe('https://isv.example.com');
       expect(toolingResponse.mock.calls[0][1]).toBe('https://isv.example.com/services/data');
 
       expect(sessionStartSpy).toHaveBeenCalledTimes(1);
@@ -461,8 +460,8 @@ describe('Interactive debugger adapter - unit', () => {
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(adapter.getRequestService().accessToken).toBeUndefined();
-      expect(adapter.getRequestService().instanceUrl).toBeUndefined();
+      expect(adapter.getRequestConfig().accessToken).toBeUndefined();
+      expect(adapter.getRequestConfig().instanceUrl).toBeUndefined();
 
       expect(sessionStartSpy).not.toHaveBeenCalled(); // false because the session doesn't start if the error message pops up
       expect(adapter.getResponse(0).success).toBe(false);
@@ -566,7 +565,6 @@ describe('Interactive debugger adapter - unit', () => {
   });
 
   describe('Workspace settings', () => {
-    let requestService: RequestService;
     let args: LaunchRequestArguments;
     const lineBpInfo: LineBreakpointInfo[] = [
       {
@@ -575,11 +573,6 @@ describe('Interactive debugger adapter - unit', () => {
         lines: [9, 10, 13]
       }
     ];
-
-    beforeEach(() => {
-      requestService = new RequestService();
-      adapter = new ApexDebugForTest(requestService);
-    });
 
     it('Should save proxy settings', async () => {
       await writeJson(projectConfig, {});
@@ -600,12 +593,13 @@ describe('Interactive debugger adapter - unit', () => {
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(requestService.proxyUrl).toBe('http://localhost:443');
-      expect(requestService.proxyStrictSSL).toBe(false);
-      expect(requestService.proxyAuthorization).toBe('Basic 123');
-      expect(requestService.connectionTimeoutMs).toBe(DEFAULT_CONNECTION_TIMEOUT_MS);
-      expect(requestService.instanceUrl).toBe('https://na15.salesforce.com');
-      expect(requestService.accessToken).toBe('00DxxFaK3T0ken');
+      const requestConfig = adapter.getRequestConfig();
+      expect(requestConfig.proxyUrl).toBe('http://localhost:443');
+      expect(requestConfig.proxyStrictSSL).toBe(false);
+      expect(requestConfig.proxyAuthorization).toBe('Basic 123');
+      expect(requestConfig.connectionTimeoutMs).toBeUndefined();
+      expect(requestConfig.instanceUrl).toBe('https://na15.salesforce.com');
+      expect(requestConfig.accessToken).toBe('00DxxFaK3T0ken');
       expect(toolingHttpLayer).toHaveBeenCalledWith('http://localhost:443');
     });
 
@@ -621,10 +615,11 @@ describe('Interactive debugger adapter - unit', () => {
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(requestService.proxyUrl).toBeUndefined();
-      expect(requestService.proxyStrictSSL).toBeUndefined();
-      expect(requestService.proxyAuthorization).toBeUndefined();
-      expect(requestService.connectionTimeoutMs).toBe(60_000);
+      const requestConfig = adapter.getRequestConfig();
+      expect(requestConfig.proxyUrl).toBeUndefined();
+      expect(requestConfig.proxyStrictSSL).toBeUndefined();
+      expect(requestConfig.proxyAuthorization).toBeUndefined();
+      expect(requestConfig.connectionTimeoutMs).toBe(60_000);
     }, 60_000);
   });
 
@@ -926,15 +921,15 @@ describe('Interactive debugger adapter - unit', () => {
   });
 
   describe('Continue request', () => {
-    let runSpy: VitestMockInstance;
+    let runSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
 
     beforeEach(() => {
       adapter.addRequestThread('07cFAKE');
+      runSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('');
+      vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(runSpy);
     });
 
     it('Should continue successfully', async () => {
-      runSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('');
-
       await adapter.continueReq(
         {} as DebugProtocol.ContinueResponse,
         { threadId: 1 } as DebugProtocol.ContinueArguments
@@ -947,8 +942,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not continue unknown thread', async () => {
-      runSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('');
-
       await adapter.continueReq(
         {} as DebugProtocol.ContinueResponse,
         { threadId: 2 } as DebugProtocol.ContinueArguments
@@ -960,9 +953,7 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should handle run command error response', async () => {
-      runSpy = vi
-        .spyOn(RequestService.prototype, 'execute')
-        .mockRejectedValue({ message: 'There was an error', action: 'Try again' });
+      runSpy.mockRejectedValue({ message: 'There was an error', action: 'Try again' });
 
       await adapter.continueReq(
         {} as DebugProtocol.ContinueResponse,
@@ -976,15 +967,15 @@ describe('Interactive debugger adapter - unit', () => {
   });
 
   describe('Stepping', () => {
-    let stepSpy: VitestMockInstance;
+    let stepSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
 
     beforeEach(() => {
       adapter.addRequestThread('07cFAKE');
+      stepSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('');
+      vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(stepSpy);
     });
 
     it('Step into should call proper command', async () => {
-      stepSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('');
-
       await adapter.stepInRequest({} as DebugProtocol.StepInResponse, { threadId: 1 } as DebugProtocol.StepInArguments);
 
       expect(adapter.getResponse(0).success).toBe(true);
@@ -993,8 +984,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Step out should send proper command', async () => {
-      stepSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('');
-
       await adapter.stepOutRequest(
         {} as DebugProtocol.StepOutResponse,
         { threadId: 1 } as DebugProtocol.StepOutArguments
@@ -1006,8 +995,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Step over should send proper command', async () => {
-      stepSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('');
-
       await adapter.nextRequest({} as DebugProtocol.NextResponse, { threadId: 1 } as DebugProtocol.NextArguments);
 
       expect(adapter.getResponse(0).success).toBe(true);
@@ -1043,17 +1030,17 @@ describe('Interactive debugger adapter - unit', () => {
   });
 
   describe('Stacktrace request', () => {
-    let stateSpy: VitestMockInstance;
+    let stateSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
     let lockSpy: VitestMockInstance;
 
     beforeEach(() => {
       adapter.addRequestThread('07cFAKE');
       lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
+      stateSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('{}');
+      vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(stateSpy);
     });
 
     it('Should not get state of unknown thread', async () => {
-      stateSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue('{}');
-
       await adapter.stackTraceRequest(
         {} as DebugProtocol.StackTraceResponse,
         { threadId: 2 } as DebugProtocol.StackTraceArguments
@@ -1064,9 +1051,7 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should return response with empty stackframes', async () => {
-      stateSpy = vi
-        .spyOn(RequestService.prototype, 'execute')
-        .mockResolvedValue('{"stateResponse":{"state":{"stack":{"stackFrame":[]}}}}');
+      stateSpy.mockResolvedValue('{"stateResponse":{"state":{"stack":{"stackFrame":[]}}}}');
 
       await adapter.stackTraceRequest(
         {} as DebugProtocol.StackTraceResponse,
@@ -1080,11 +1065,9 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should process stack frame with local source', async () => {
-      stateSpy = vi
-        .spyOn(RequestService.prototype, 'execute')
-        .mockResolvedValue(
-          '{"stateResponse":{"state":{"stack":{"stackFrame":[{"typeRef":"FooDebug","fullName":"FooDebug.test()","lineNumber":1,"frameNumber":0},{"typeRef":"BarDebug","fullName":"BarDebug.test()","lineNumber":2,"frameNumber":1}]}}}}'
-        );
+      stateSpy.mockResolvedValue(
+        '{"stateResponse":{"state":{"stack":{"stackFrame":[{"typeRef":"FooDebug","fullName":"FooDebug.test()","lineNumber":1,"frameNumber":0},{"typeRef":"BarDebug","fullName":"BarDebug.test()","lineNumber":2,"frameNumber":1}]}}}}'
+      );
       const fileUri = 'file:///foo.cls';
       vi.spyOn(BreakpointService.prototype, 'getSourcePathFromTyperef').mockReturnValue(fileUri);
 
@@ -1110,11 +1093,9 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should process stack frame with unknown source', async () => {
-      stateSpy = vi
-        .spyOn(RequestService.prototype, 'execute')
-        .mockResolvedValue(
-          '{"stateResponse":{"state":{"stack":{"stackFrame":[{"typeRef":"anon","fullName":"anon.execute()","lineNumber":2,"frameNumber":0}]}}}}'
-        );
+      stateSpy.mockResolvedValue(
+        '{"stateResponse":{"state":{"stack":{"stackFrame":[{"typeRef":"anon","fullName":"anon.execute()","lineNumber":2,"frameNumber":0}]}}}}'
+      );
 
       await adapter.stackTraceRequest(
         {} as DebugProtocol.StackTraceResponse,
@@ -1130,9 +1111,7 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should handle state command error response', async () => {
-      stateSpy = vi
-        .spyOn(RequestService.prototype, 'execute')
-        .mockRejectedValue({ message: 'There was an error', action: 'Try again' });
+      stateSpy.mockRejectedValue({ message: 'There was an error', action: 'Try again' });
 
       await adapter.stackTraceRequest(
         {} as DebugProtocol.StackTraceResponse,
@@ -1374,7 +1353,7 @@ describe('Interactive debugger adapter - unit', () => {
       expect(streamingSubscribeSpy).toHaveBeenCalledTimes(1);
       expect(streamingSubscribeSpy.mock.calls[0]).toHaveLength(4);
       expect(streamingSubscribeSpy.mock.calls[0][0]).toBe('foo');
-      expect(streamingSubscribeSpy.mock.calls[0][1]).toBe(adapter.getRequestService());
+      expect(streamingSubscribeSpy.mock.calls[0][1]).toBe(adapter.getRequestConfig());
       for (const obj of [streamingSubscribeSpy.mock.calls[0][2], streamingSubscribeSpy.mock.calls[0][3]]) {
         expect(obj).toBeInstanceOf(StreamingClientInfo);
         const clientInfo = obj as StreamingClientInfo;

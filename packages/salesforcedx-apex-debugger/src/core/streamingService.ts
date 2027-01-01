@@ -1,11 +1,11 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { type RequestService } from '../requestService/requestService';
+import { type RequestConfig } from '../requestService/requestService';
 import { type ApexDebuggerEventType, StreamingClient, type StreamingClientInfo } from './streamingClient';
 
 export class StreamingService {
@@ -60,15 +60,15 @@ export class StreamingService {
 
   public async subscribe(
     projectPath: string,
-    requestService: RequestService,
+    requestConfig: Readonly<RequestConfig>,
     systemEventClientInfo: StreamingClientInfo,
     userEventClientInfo: StreamingClientInfo
   ): Promise<boolean> {
-    const urlElements = [this.removeTrailingSlashURL(requestService.instanceUrl), 'cometd', this.apiVersion];
+    const urlElements = [this.removeTrailingSlashURL(requestConfig.instanceUrl), 'cometd', this.apiVersion];
     const streamUrl = urlElements.join('/');
 
-    this.systemEventClient = new StreamingClient(streamUrl, requestService, systemEventClientInfo);
-    this.userEventClient = new StreamingClient(streamUrl, requestService, userEventClientInfo);
+    this.systemEventClient = new StreamingClient(streamUrl, requestConfig, systemEventClientInfo);
+    this.userEventClient = new StreamingClient(streamUrl, requestConfig, userEventClientInfo);
 
     await this.systemEventClient.subscribe();
     await this.userEventClient.subscribe();

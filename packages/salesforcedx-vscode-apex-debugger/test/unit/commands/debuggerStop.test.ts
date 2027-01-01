@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -81,6 +81,7 @@ const makeConfigService = (isvSid?: string, isvUrl?: string) => ({
 });
 
 const query = vi.fn();
+const getConnection = vi.fn((conn: ToolingConnection | undefined) => Effect.succeed(conn));
 
 type ToolingConnection = ReturnType<typeof makeConnection>['conn'];
 
@@ -110,7 +111,7 @@ const providerLayer = (
     Layer.succeed(ProjectService, { getSfProject: () => Effect.void } as unknown as ProjectService['Service']),
     Layer.succeed(ConfigService, makeConfigService(isvSid, isvUrl) as unknown as ConfigService['Service']),
     Layer.succeed(ConnectionService, {
-      getConnection: () => Effect.succeed(conn)
+      getConnection: () => getConnection(conn)
     } as unknown as ConnectionService['Service']),
     Layer.succeed(PromptService, {
       // withProgress is a pipeable operator; the mock passes the wrapped effect through unchanged.
@@ -170,6 +171,7 @@ const runFlipped = (
 describe('debuggerStop', () => {
   beforeEach(() => {
     query.mockClear();
+    getConnection.mockClear();
     (vscode.window.showInformationMessage as VitestMock) = vi.fn();
     getProgressLocation.mockReturnValue(Effect.succeed(15 /* vscode.ProgressLocation.Notification */));
     showSuccessNotification.mockReturnValue(Effect.void);
@@ -244,6 +246,7 @@ describe('debuggerStop', () => {
     );
 
     expect(query).not.toHaveBeenCalled();
+    expect(getConnection).not.toHaveBeenCalled();
     const [, [queryMethod, queryUrl, queryAuth], [patchMethod, patchUrl, patchAuth, patchBody]] =
       toolingResponse.mock.calls;
     expect(queryMethod).toBe('GET');

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -21,7 +21,7 @@ import {
 } from '../../../src/adapter/apexDebug';
 import { type LocalValue, type Reference, type Value } from '../../../src/commands/protocol';
 import { BreakpointService } from '../../../src/core/breakpointService';
-import { RequestService } from '../../../src/requestService/requestService';
+import * as debuggerRequests from '../../../src/requestService/requestService';
 import { ApexDebugForTest } from './apexDebugForTest';
 
 describe('Debugger adapter variable handling - unit', () => {
@@ -260,7 +260,7 @@ describe('Debugger adapter variable handling - unit', () => {
     let adapter: ApexDebugForTest;
 
     it('Should expand object correctly', async () => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
 
       const references: Reference[] = [
         {
@@ -293,7 +293,7 @@ describe('Debugger adapter variable handling - unit', () => {
     });
 
     it('Should expand list correctly', async () => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
 
       const references: Reference[] = [
         {
@@ -352,7 +352,7 @@ describe('Debugger adapter variable handling - unit', () => {
     });
 
     it('Should expand set correctly', async () => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
 
       const references: Reference[] = [
         {
@@ -387,7 +387,7 @@ describe('Debugger adapter variable handling - unit', () => {
     });
 
     it('Should expand map correctly', async () => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
 
       const tupleA = {
         key: {
@@ -439,7 +439,7 @@ describe('Debugger adapter variable handling - unit', () => {
     });
 
     it('Should not expand unknown reference type', () => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
 
       const references: Reference[] = [
         {
@@ -470,7 +470,7 @@ describe('Debugger adapter variable handling - unit', () => {
     let referencesSpy: VitestMockInstance;
 
     beforeEach(() => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
     });
 
     it('Should handle undefined input', async () => {
@@ -504,15 +504,14 @@ describe('Debugger adapter variable handling - unit', () => {
           ]
         }
       ];
-      referencesSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue(
-        JSON.stringify({
-          referencesResponse: {
-            references: {
-              references
-            }
+      const response = JSON.stringify({
+        referencesResponse: {
+          references: {
+            references
           }
-        })
-      );
+        }
+      });
+      referencesSpy = vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(() => Promise.resolve(response));
 
       // when
       const variableRef = await adapter.resolveApexIdToVariableReference('FakeRequestId', apexId);
@@ -530,7 +529,7 @@ describe('Debugger adapter variable handling - unit', () => {
     let adapter: ApexDebugForTest;
 
     beforeEach(() => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
       adapter.addRequestThread('07cFAKE');
     });
 
@@ -567,7 +566,9 @@ describe('Debugger adapter variable handling - unit', () => {
           }
         }
       };
-      stateSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue(JSON.stringify(stateResponse));
+      stateSpy = vi
+        .spyOn(debuggerRequests, 'executeRequest')
+        .mockReturnValue(() => Promise.resolve(JSON.stringify(stateResponse)));
       vi.spyOn(BreakpointService.prototype, 'getSourcePathFromTyperef').mockReturnValue('file:///foo.cls');
 
       // when
@@ -617,7 +618,9 @@ describe('Debugger adapter variable handling - unit', () => {
           }
         }
       };
-      stateSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue(JSON.stringify(stateResponse));
+      stateSpy = vi
+        .spyOn(debuggerRequests, 'executeRequest')
+        .mockReturnValue(() => Promise.resolve(JSON.stringify(stateResponse)));
       vi.spyOn(BreakpointService.prototype, 'getSourcePathFromTyperef').mockReturnValue('file:///foo.cls');
 
       // when
@@ -658,7 +661,9 @@ describe('Debugger adapter variable handling - unit', () => {
           }
         }
       };
-      stateSpy = vi.spyOn(RequestService.prototype, 'execute').mockResolvedValue(JSON.stringify(frameRespObj));
+      stateSpy = vi
+        .spyOn(debuggerRequests, 'executeRequest')
+        .mockReturnValue(() => Promise.resolve(JSON.stringify(frameRespObj)));
 
       // when
       await adapter.fetchFrameVariables(frameInfo);
@@ -679,7 +684,7 @@ describe('Debugger adapter variable handling - unit', () => {
     let adapter: ApexDebugForTest;
 
     beforeEach(() => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
       adapter.addRequestThread('07cFAKE');
     });
 
@@ -806,7 +811,7 @@ describe('Debugger adapter variable handling - unit', () => {
     let resetIdleTimersSpy: VitestMockInstance;
 
     beforeEach(() => {
-      adapter = new ApexDebugForTest(new RequestService());
+      adapter = new ApexDebugForTest();
       adapter.addRequestThread('07cFAKE');
       resetIdleTimersSpy = vi.spyOn(ApexDebugForTest.prototype, 'resetIdleTimer');
     });
