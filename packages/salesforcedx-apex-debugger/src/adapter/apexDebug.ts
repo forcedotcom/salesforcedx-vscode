@@ -63,11 +63,11 @@ import {
   TRIGGER_EXCEPTION_PREFIX
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
-import { getIsvDebuggerCredentials } from '../core/debuggerConfig';
+import { getDebuggerApiVersion, getIsvDebuggerCredentials } from '../core/debuggerConfig';
 import { SessionService } from '../core/sessionService';
 import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuilder } from '../core/streamingClient';
 import { StreamingService } from '../core/streamingService';
-import { makeToolingRuntime } from '../core/toolingRuntime';
+import { makeToolingRuntime, withToolingApiVersion } from '../core/toolingRuntime';
 import { nls } from '../messages';
 import { createRequestConfig, executeRequest } from '../requestService/requestService';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../vscodeDebuggerMessage';
@@ -621,6 +621,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.requestConfig.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
       }
 
+      const apiVersion = await runtime.runPromise(getDebuggerApiVersion());
       const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
       if (!isStreamingConnected) {
         return this.sendResponse(response);
@@ -631,6 +632,9 @@ export class ApexDebug extends LoggingDebugSession {
         this.toolingSession = await runtime.runPromise(
           Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
         );
+      }
+      if (Option.isSome(apiVersion)) {
+        this.toolingSession = withToolingApiVersion(apiVersion.value)(this.toolingSession);
       }
       const sessionId = await this.mySessionService
         .withUserFilter(toCommaSeparatedString(args.userIdFilter))
