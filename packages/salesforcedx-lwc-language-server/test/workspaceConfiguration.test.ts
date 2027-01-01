@@ -7,6 +7,7 @@
 
 import { normalizePath, type DirectoryEntry } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { DIR_STAT, FILE_STAT } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
+import * as Effect from 'effect/Effect';
 import { minimatch } from 'minimatch';
 import { join, resolve } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -32,6 +33,13 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
     const prefix = `${normalizePath(directory)}/`;
     return [...files.keys()].filter(candidate => candidate.startsWith(prefix)).map(file => file.slice(prefix.length));
   };
+  const findFiles = (pattern: string, directory: string) =>
+    entriesIn(directory)
+      .filter(file => minimatch(file, pattern))
+      .map(file => normalizePath(join(directory, file)));
+  const writeFile = (file: string, content: string) => {
+    files.set(normalizePath(file), content);
+  };
   const accessor = {
     setConnection: () => undefined,
     getFileContent: (file: string) => Promise.resolve(files.get(normalizePath(file))),
@@ -49,14 +57,11 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
       });
       return Promise.resolve([...entries.values()]);
     },
-    findFilesWithGlobAsync: (pattern: string, directory: string) =>
-      Promise.resolve(
-        entriesIn(directory)
-          .filter(file => minimatch(file, pattern))
-          .map(file => normalizePath(join(directory, file)))
-      ),
+    findFilesWithGlob: (pattern: string, directory: string) => Effect.sync(() => findFiles(pattern, directory)),
+    findFilesWithGlobAsync: (pattern: string, directory: string) => Promise.resolve(findFiles(pattern, directory)),
+    updateFileContentEffect: (file: string, content: string) => Effect.sync(() => writeFile(file, content)),
     updateFileContent: (file: string, content: string) => {
-      files.set(normalizePath(file), content);
+      writeFile(file, content);
       return Promise.resolve();
     }
   } satisfies ConstructorParameters<typeof LWCWorkspaceContext>[1];
