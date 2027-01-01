@@ -20,7 +20,7 @@ import {
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
-import { isUnknownError, UnknownError } from 'effect/Cause';
+import { isUnknownError } from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -452,11 +452,12 @@ export class LWCWorkspaceContext {
 
   public async configureProjectForTs(): Promise<void> {
     // TODO: This should be moved into configureProject after dev preview
-    await Effect.suspend(() =>
-      this.connection
-        ? this.writeTsconfigJson()
-        : Effect.fail(new UnknownError(new Error('LSP connection not set. Cannot create files.')))
-    ).pipe(
+    await Effect.gen({ self: this }, function* () {
+      if (!this.connection) {
+        return yield* new ProjectConfigError({ message: 'LSP connection not set. Cannot create files.' });
+      }
+      yield* this.writeTsconfigJson();
+    }).pipe(
       Effect.tapError(error =>
         Effect.sync(() =>
           Logger.error('configureProjectForTs: Error occurred:', isUnknownError(error) ? error.cause : error)

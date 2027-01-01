@@ -14,10 +14,8 @@ import {
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import { identity } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isError } from 'effect/Predicate';
-import * as Result from 'effect/Result';
 import * as String from 'effect/String';
 
 import * as path from 'node:path';
@@ -120,24 +118,10 @@ export const getLwcTypingsName = (tag: Tag): string => `c/${getTagName(tag)}`;
 // Utility function to get tag URI
 // If fileSystemAccessor is provided, uses it to preserve the correct URI scheme (memfs:// or file://)
 // Otherwise, falls back to URI.file() for backward compatibility
-export const getTagUri = (tag: Tag, fileSystemAccessor?: LspFileSystemAccessor): string => {
-  if (fileSystemAccessor) {
-    const normalizedPath = normalizePath(tag.file);
-    return Result.try({ try: () => fileSystemAccessor.getFileUriForPath(normalizedPath), catch: identity }).pipe(
-      Result.getOrThrowWith(error => {
-        Logger.error(`[getTagUri] Error in getFileUriForPath: ${getErrorMessage(error)}`, error);
-        return error;
-      })
-    );
-  }
-
-  return Result.try({ try: () => URI.file(path.resolve(tag.file)).toString(), catch: identity }).pipe(
-    Result.getOrThrowWith(error => {
-      Logger.error(`[getTagUri] Error creating URI.file: ${getErrorMessage(error)}`, error);
-      return error;
-    })
-  );
-};
+export const getTagUri = (tag: Tag, fileSystemAccessor?: LspFileSystemAccessor): string =>
+  fileSystemAccessor
+    ? fileSystemAccessor.getFileUriForPath(normalizePath(tag.file))
+    : URI.file(path.resolve(tag.file)).toString();
 
 // Utility function to get all attributes
 const getAllAttributes = (tag: Tag): { publicAttributes: AttributeInfo[]; privateAttributes: AttributeInfo[] } => {
@@ -239,19 +223,7 @@ export const getClassMemberLocation = (
   fileSystemAccessor?: LspFileSystemAccessor
 ): Location | null => {
   const loc = findClassMember(tag, name)?.loc;
-  if (!loc) {
-    return null;
-  }
-
-  return Result.try({
-    try: () => Location.create(getTagUri(tag, fileSystemAccessor), toVSCodeRange(loc)),
-    catch: identity
-  }).pipe(
-    Result.getOrThrowWith(error => {
-      Logger.error(`[getClassMemberLocation] Error creating location: ${getErrorMessage(error)}`, error);
-      return error;
-    })
-  );
+  return loc ? Location.create(getTagUri(tag, fileSystemAccessor), toVSCodeRange(loc)) : null;
 };
 
 // Utility function to get tag description
