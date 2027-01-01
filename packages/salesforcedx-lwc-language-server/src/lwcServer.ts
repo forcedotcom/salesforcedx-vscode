@@ -7,15 +7,21 @@
 import {
   Logger,
   getBasename,
-  type AttributeInfo,
   LspFileSystemAccessor,
   type NormalizedPath,
   type WorkspaceType,
   LWC_SERVER_READY_NOTIFICATION
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import { identity, pipe } from 'effect/Function';
+import * as Iterable from 'effect/Iterable';
+import * as Match from 'effect/Match';
+import * as Option from 'effect/Option';
+import { isError } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import { basename, dirname, parse } from 'node:path';
 import {
   getLanguageService,
@@ -51,7 +57,7 @@ import { AuraDataProvider } from './auraDataProvider';
 import ComponentIndexer from './componentIndexer';
 import { TYPESCRIPT_SUPPORT_SETTING } from './constants';
 import { LWCWorkspaceContext } from './context/lwcContext';
-import { compileDocument as javascriptCompileDocument } from './javascript/compiler';
+import { compileDocument as javascriptCompileDocument, toVSCodeRange } from './javascript/compiler';
 import { LWCDataProvider } from './lwcDataProvider';
 import { nls } from './messages';
 
@@ -86,42 +92,38 @@ type CursorInfo = {
   range?: Range;
 };
 
-export const findDynamicContent = (text: string, offset: number): string | null => {
-  const regex = new RegExp(/\{(?<property>\w+)(?:[.:]\w+)?\}/, 'g');
-  let match = regex.exec(text);
-  while (match && offset > match.index) {
-    if (match.groups?.property && offset > match.index && regex.lastIndex > offset) {
-      return match.groups.property;
-    }
-    match = regex.exec(text);
-  }
-  return null;
-};
+export const findDynamicContent = (text: string, offset: number): string | null =>
+  pipe(
+    text.matchAll(/\{(?<property>\w+)(?:[.:]\w+)?\}/g),
+    Iterable.takeWhile(entry => entry.index < offset),
+    Iterable.findFirst(entry => entry.index + entry[0].length > offset),
+    Option.getOrUndefined,
+    match => match?.groups?.property ?? null
+  );
 
-const containsDeletedLwcWatchedDirectory = async (
-  context: LWCWorkspaceContext,
-  deletedPaths: readonly NormalizedPath[]
-): Promise<boolean> => {
-  for (const path of deletedPaths) {
-    if (await context.isFileInsideModulesRoots(path)) {
-      const { dir, name, ext } = parse(path);
-      const folder = basename(dir);
-      const parentFolder = basename(dirname(dir));
-      // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
-      if (
-        ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
-        (!ext && (folder === 'lwc' || name === 'lwc'))
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
+const isLWCWatchedDirectory = (context: LWCWorkspaceContext, filePath: NormalizedPath) =>
+  Effect.tryPromise(() => context.isFileInsideModulesRoots(filePath));
+
+const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, deletedPaths: readonly NormalizedPath[]) =>
+  Effect.findFirst(deletedPaths, filePath =>
+    isLWCWatchedDirectory(context, filePath).pipe(
+      Effect.map(insideLwcWatchedDirectory => {
+        if (!insideLwcWatchedDirectory) return false;
+        const { dir, name, ext } = parse(filePath);
+        const folder = basename(dir);
+        const parentFolder = basename(dirname(dir));
+        // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
+        return (
+          ((ext.endsWith('.ts') || ext.endsWith('.js')) && folder === name && parentFolder === 'lwc') ||
+          (!ext && (folder === 'lwc' || name === 'lwc'))
+        );
+      })
+    )
+  ).pipe(Effect.map(Option.isSome));
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
 
-export abstract class BaseServer {
+export class LwcServer {
   public readonly connection: Connection;
   public readonly documents: TextDocuments<TextDocument> = new TextDocuments(TextDocument);
   protected context!: LWCWorkspaceContext;
@@ -138,8 +140,15 @@ export abstract class BaseServer {
   private typingIndexerData: TypingIndexerData | undefined;
   protected workspaceType: WorkspaceType;
 
-  constructor() {
-    this.connection = this.createConnection();
+  constructor(
+    connection: Connection,
+    private readonly onDocumentOpened?: (
+      server: LwcServer,
+      document: TextDocument,
+      workspaceType: WorkspaceType
+    ) => void
+  ) {
+    this.connection = connection;
     this.fileSystemAccessor = new LspFileSystemAccessor();
 
     this.connection.onInitialize(params => this.onInitialize(params));
@@ -148,18 +157,16 @@ export abstract class BaseServer {
     this.connection.onHover(params => this.onHover(params));
     this.connection.onShutdown(() => this.onShutdown());
     this.connection.onDefinition(params => this.onDefinition(params));
-    this.connection.onDidChangeWatchedFiles(params => void this.onDidChangeWatchedFiles(params));
+    this.connection.onDidChangeWatchedFiles(params => {
+      this.updateWatchedFiles(params).pipe(Effect.runFork);
+    });
     this.workspaceType = 'UNKNOWN';
     this.documents.listen(this.connection);
   }
 
-  protected abstract createConnection(): Connection;
-
   public onInitialize(params: InitializeParams): InitializeResult {
     this.workspaceFolders = params.workspaceFolders ?? [];
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
     this.workspaceType = params.initializationOptions?.workspaceType ?? 'UNKNOWN';
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
     const sfdxTypingsDir: string | undefined = params.initializationOptions?.sfdxTypingsDir;
 
     // Set workspace folder URIs first so the provider can convert paths to the client's scheme (e.g. memfs:// in browser).
@@ -185,22 +192,12 @@ export abstract class BaseServer {
     // Return capabilities immediately so the client sends the Initialize response and attaches
     // workspace/readFile and workspace/stat handlers. Defer performDelayedInitialization to the next tick
     // so the client has time to attach handlers before we send any workspace/readFile or workspace/stat.
-    Effect.tryPromise({ try: () => this.performDelayedInitialization(), catch: err => ({ err }) }).pipe(
-      Effect.catch(({ err }) =>
-        Effect.sync(() => {
-          Logger.error(
-            `Delayed initialization failed: ${getErrorMessage(err)}`,
-            err instanceof Error ? err : undefined
-          );
-        })
-      ),
-      Effect.delay(Duration.zero),
-      Effect.runFork
-    );
+    Effect.suspend(() => this.performDelayedInitialization()).pipe(Effect.delay(Duration.zero), Effect.runFork);
 
     return this.capabilities;
   }
 
+  // eslint-disable-next-line class-methods-use-this -- Keep the instance getter used by initialization and server callers.
   public get capabilities(): InitializeResult {
     return {
       capabilities: {
@@ -295,14 +292,8 @@ export abstract class BaseServer {
     }
     const offset = doc.offsetAt(position);
     const text = doc.getText();
-    let startIndex = offset - 1;
-    let char = text.charAt(startIndex);
-    const regPattern = /(\w|\$)/; // Valid variable names in JavaScript can contain letters, digits, underscore or $
-    while (char.match(regPattern)) {
-      startIndex -= 1;
-      char = text.charAt(startIndex);
-    }
-    return char === '{';
+    const openingBrace = text.lastIndexOf('{', offset - 1);
+    return openingBrace >= 0 && openingBrace < offset && /^[\w$]*$/.test(text.slice(openingBrace + 1, offset));
   }
 
   public findBindItems(docBasename: string): CompletionItem[] {
@@ -326,6 +317,7 @@ export abstract class BaseServer {
     return customTags;
   }
 
+  // eslint-disable-next-line class-methods-use-this -- Preserve the instance hook registered with the LSP connection.
   public onCompletionResolve(item: CompletionItem): CompletionItem {
     return item;
   }
@@ -351,44 +343,52 @@ export abstract class BaseServer {
       return { contents: nls.localize('server_initializing_message') };
     }
 
-    try {
-      const htmlDoc: HTMLDocument = this.languageService.parseHTMLDocument(doc);
-
-      try {
+    return Effect.gen({ self: this }, function* () {
+      const htmlDoc = yield* Effect.try(() => this.languageService.parseHTMLDocument(doc));
+      const lwcHover = yield* Effect.tryPromise(async () => {
         if (await this.context.isLWCTemplate(doc)) {
           this.auraDataProvider.activated = false;
           this.lwcDataProvider.activated = true;
-          const hoverResult = this.languageService.doHover(doc, position, htmlDoc);
-          return hoverResult;
+          return this.languageService.doHover(doc, position, htmlDoc);
         }
-      } catch (error) {
-        Logger.error(`[onHover] Error checking isLWCTemplate: ${getErrorMessage(error)}`, error);
-      }
+      }).pipe(
+        Effect.orElseSucceed(({ cause: error }) => {
+          Logger.error(`[onHover] Error checking isLWCTemplate: ${getErrorMessage(error)}`, error);
+          return undefined;
+        })
+      );
+      // A null hover still means the LWC provider handled this document.
+      if (lwcHover !== undefined) return lwcHover;
 
-      try {
-        const isAuraMarkup = await this.context.isAuraMarkup(doc);
-
-        if (isAuraMarkup) {
+      return yield* Effect.tryPromise(async () => {
+        if (await this.context.isAuraMarkup(doc)) {
           this.auraDataProvider.activated = true;
           this.lwcDataProvider.activated = false;
-          const hoverResult = this.languageService.doHover(doc, position, htmlDoc);
-          return hoverResult;
+          return this.languageService.doHover(doc, position, htmlDoc);
         }
-      } catch (error) {
-        Logger.error(`[onHover] Error checking isAuraMarkup: ${getErrorMessage(error)}`, error);
-      }
-
-      return null;
-    } catch (error) {
-      Logger.error(`[onHover] Unexpected error: ${getErrorMessage(error)}`, error);
-      return null;
-    }
+        return null;
+      }).pipe(
+        Effect.orElseSucceed(({ cause: error }) => {
+          Logger.error(`[onHover] Error checking isAuraMarkup: ${getErrorMessage(error)}`, error);
+          return null;
+        })
+      );
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const failure = Cause.squash(cause);
+          const error = Cause.isUnknownError(failure) ? failure.cause : failure;
+          Logger.error(`[onHover] Unexpected error: ${getErrorMessage(error)}`, error);
+          return null;
+        })
+      ),
+      Effect.runPromise
+    );
   }
 
   /**
    * Syncs LspFileSystemAccessor from TextDocuments when a document is opened.
    * This avoids duplicate reads - TextDocuments is the source of truth for open files.
-   * Returns path info so subclasses can add logic without re-syncing.
    */
   protected onDidOpen(changeEvent: { document: TextDocument }): void {
     const { document } = changeEvent;
@@ -403,6 +403,7 @@ export abstract class BaseServer {
     ) {
       this.context.clearNamespaceCache();
     }
+    this.onDocumentOpened?.(this, document, this.workspaceType);
   }
 
   public async onDidChangeContent(changeEvent: TextDocumentChangeEvent<TextDocument>): Promise<void> {
@@ -426,8 +427,13 @@ export abstract class BaseServer {
 
   // TODO: Once the LWC custom module resolution plugin has been developed in the language server
   // this can be removed.
-  public async onDidChangeWatchedFiles(changeEvent: DidChangeWatchedFilesParams): Promise<void> {
-    if (this.context.type === 'SFDX') {
+  public onDidChangeWatchedFiles(changeEvent: DidChangeWatchedFilesParams): Promise<void> {
+    return this.updateWatchedFiles(changeEvent).pipe(Effect.runPromise);
+  }
+
+  private updateWatchedFiles(changeEvent: DidChangeWatchedFilesParams) {
+    return Effect.gen({ self: this }, function* () {
+      if (this.context.type !== 'SFDX') return;
       const { changes } = changeEvent;
 
       // The first bundle can create an LWC root after initial discovery cached no roots.
@@ -444,49 +450,41 @@ export abstract class BaseServer {
         .filter(event => event.type === FileChangeType.Deleted)
         .map(event => this.fileSystemAccessor.uriToNormalizedPath(event.uri));
       const lwcRootCreated = createdPaths.some(path => basename(path) === 'lwc');
-      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, deletedPaths);
+      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, deletedPaths);
 
-      const newBundleJsPaths: string[] = [];
-      if (!lwcRootCreated && !lwcDeleted) {
-        for (const filePath of createdPaths) {
-          if (await this.context.isFileInsideModulesRoots(filePath)) {
-            const { dir, name: fileName, ext } = parse(filePath);
-            const folderName = basename(dir);
-            const parentFolder = basename(dirname(dir));
-            if (/.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc') {
-              newBundleJsPaths.push(filePath);
-            }
-          }
-        }
-      }
+      const newBundleJsPaths =
+        lwcRootCreated || lwcDeleted
+          ? []
+          : yield* Effect.filter(createdPaths, filePath =>
+              isLWCWatchedDirectory(this.context, filePath).pipe(
+                Effect.map(insideLwcWatchedDirectory => {
+                  if (!insideLwcWatchedDirectory) return false;
+                  const { dir, name: fileName, ext } = parse(filePath);
+                  const folderName = basename(dir);
+                  const parentFolder = basename(dirname(dir));
+                  return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc';
+                })
+              )
+            );
 
       const shouldRefreshComponentIndex = lwcRootCreated || lwcDeleted || newBundleJsPaths.length > 0;
 
-      try {
-        const hasTsEnabled = await this.isTsSupportEnabled();
-        if (hasTsEnabled) {
-          if (lwcRootCreated) {
-            this.context.updateNamespaceRootTypeCache();
-            if (this.componentIndexer) {
-              await this.componentIndexer.updateSfdxTsConfigPath(this.connection);
-            }
-          } else if (lwcDeleted) {
-            if (this.componentIndexer) {
-              await this.componentIndexer.updateSfdxTsConfigPath(this.connection);
-            }
-          } else if (newBundleJsPaths.length > 0 && this.componentIndexer) {
-            await this.componentIndexer.insertSfdxTsConfigPath(newBundleJsPaths);
-          }
-        }
-      } catch (e) {
-        await this.connection.sendNotification(ShowMessageNotification.type, {
-          type: MessageType.Error,
-          message: `Error updating tsconfig.sfdx.json path mapping: ${getErrorMessage(e)}`
-        });
-      }
+      yield* Effect.tryPromise(() => this.isTsSupportEnabled()).pipe(
+        Effect.flatMap(hasTsEnabled => {
+          if (!hasTsEnabled) return Effect.void;
+          if (lwcRootCreated) this.context.updateNamespaceRootTypeCache();
+          if (!this.componentIndexer) return Effect.void;
+          if (lwcRootCreated || lwcDeleted) return this.componentIndexer.refreshSfdxTsConfigPath();
+          return newBundleJsPaths.length > 0
+            ? this.componentIndexer.insertSfdxTsConfigPath(newBundleJsPaths)
+            : Effect.void;
+        }),
+        Effect.catchCause(cause => this.notifyWatchedFileError('updating tsconfig.sfdx.json path mapping', cause))
+      );
 
       if (shouldRefreshComponentIndex && this.componentIndexer) {
-        await this.componentIndexer.init();
+        const componentIndexer = this.componentIndexer;
+        yield* Effect.tryPromise(() => componentIndexer.init());
       }
 
       if (this.typingIndexerData) {
@@ -503,22 +501,28 @@ export abstract class BaseServer {
         const hasNewLwcBundleMetaCreated = changes.some(
           e => e.type === FileChangeType.Created && e.uri.includes('/lwc/') && e.uri.endsWith('.js-meta.xml')
         );
-        try {
+        const typingIndexerData = this.typingIndexerData;
+        yield* Effect.tryPromise(async () => {
           if (hasMetaChange) {
-            await createNewMetaTypings(this.typingIndexerData);
-            await deleteStaleMetaTypings(this.typingIndexerData);
+            await createNewMetaTypings(typingIndexerData);
+            await deleteStaleMetaTypings(typingIndexerData);
           }
           if (hasLabelChange || hasNewLwcBundleMetaCreated) {
-            await saveCustomLabelTypings(this.typingIndexerData);
+            await saveCustomLabelTypings(typingIndexerData);
           }
-        } catch (e) {
-          await this.connection.sendNotification(ShowMessageNotification.type, {
-            type: MessageType.Error,
-            message: `Error updating typings: ${getErrorMessage(e)}`
-          });
-        }
+        }).pipe(Effect.catchCause(cause => this.notifyWatchedFileError('updating typings', cause)));
       }
-    }
+    });
+  }
+
+  private notifyWatchedFileError(operation: string, cause: Cause.Cause<unknown>) {
+    const error = Cause.squash(cause);
+    return Effect.tryPromise(() =>
+      this.connection.sendNotification(ShowMessageNotification.type, {
+        type: MessageType.Error,
+        message: `Error ${operation}: ${getErrorMessage(Cause.isUnknownError(error) ? error.cause : error)}`
+      })
+    );
   }
 
   public async onDidSave(change: TextDocumentChangeEvent<TextDocument>): Promise<void> {
@@ -550,76 +554,95 @@ export abstract class BaseServer {
   }
 
   public async onDefinition(params: TextDocumentPositionParams): Promise<Location[]> {
-    try {
-      const cursorInfo: CursorInfo | undefined = this.cursorInfo(params);
+    return Effect.gen({ self: this }, function* () {
+      const cursorInfo = this.cursorInfo(params);
+      if (!cursorInfo) return [];
 
-      if (!cursorInfo) {
-        return [];
-      }
-
-      const tag: Tag | null =
-        cursorInfo.tag && this.componentIndexer ? this.componentIndexer.findTagByName(cursorInfo.tag) : null;
-
-      let result: Location[] = [];
-      switch (cursorInfo.type) {
-        case 'tag':
-          if (tag) {
-            try {
-              result = await getAllLocations(tag, this.fileSystemAccessor);
-            } catch (error) {
-              Logger.error(
-                `[onDefinition] Error getting all locations for tag ${cursorInfo.tag}: ${getErrorMessage(error)}`,
-                error
-              );
-              result = [];
-            }
-          } else {
+      const tag = cursorInfo.tag && this.componentIndexer ? this.componentIndexer.findTagByName(cursorInfo.tag) : null;
+      return yield* Match.value(cursorInfo.type).pipe(
+        Match.withReturnType<Effect.Effect<Location[]>>(),
+        Match.when('tag', () => {
+          if (!tag) {
             Logger.warn(`[onDefinition] Tag not found for name: ${cursorInfo.tag}`);
+            return Effect.succeed([]);
           }
-          break;
-
-        case 'attributeKey':
-          const attr: AttributeInfo | null = tag ? getAttribute(tag, cursorInfo.name) : null;
-          if (attr?.location) {
-            result = [attr.location];
-          } else {
-            Logger.warn(`[onDefinition] No location found for attribute: ${cursorInfo.name}`);
-          }
-          break;
-
-        case 'dynamicContent':
-        case 'dynamicAttributeValue':
-          const { uri } = params.textDocument;
-          if (cursorInfo.range) {
-            result = [Location.create(uri, cursorInfo.range)];
-          } else {
-            try {
-              if (!this.componentIndexer) {
-                Logger.warn('[onDefinition] Component indexer not available');
-                break;
-              }
-              const component: Tag | null = this.componentIndexer.findTagByURI(uri);
-              if (component) {
-                const location = getClassMemberLocation(component, cursorInfo.name, this.fileSystemAccessor);
-                if (location) {
-                  result = [location];
-                }
-              } else {
-                Logger.warn(
-                  `[onDefinition] Component not found for URI: ${uri}. This may indicate the component indexer hasn't finished indexing yet.`
+          return getAllLocations(tag, this.fileSystemAccessor).pipe(
+            Effect.catchCause(cause =>
+              Effect.sync(() => {
+                const failure = Cause.squash(cause);
+                const error = Cause.isUnknownError(failure) ? failure.cause : failure;
+                Logger.error(
+                  `[onDefinition] Error getting all locations for tag ${cursorInfo.tag}: ${getErrorMessage(error)}`,
+                  error
                 );
-              }
-            } catch (error) {
-              Logger.error(`[onDefinition] Error getting class member location: ${getErrorMessage(error)}`, error);
-            }
-          }
-          break;
-      }
-      return result;
-    } catch (error) {
-      Logger.error(`[onDefinition] Unexpected error: ${getErrorMessage(error)}`, error);
-      return [];
-    }
+                return [];
+              })
+            )
+          );
+        }),
+        Match.when('attributeKey', () =>
+          Effect.sync(() => {
+            const attr = tag ? getAttribute(tag, cursorInfo.name) : null;
+            if (attr?.location) return [attr.location];
+            Logger.warn(`[onDefinition] No location found for attribute: ${cursorInfo.name}`);
+            return [];
+          })
+        ),
+        Match.whenOr('dynamicContent', 'dynamicAttributeValue', () =>
+          Effect.sync(() => {
+            const { uri } = params.textDocument;
+            if (cursorInfo.range) return [Location.create(uri, cursorInfo.range)];
+            return Result.try({
+              try: () => {
+                // Open documents can be newer than the component index, especially just after bundle creation.
+                const script =
+                  this.documents.get(uri.replace(/\.html$/, '.js')) ??
+                  this.documents.get(uri.replace(/\.html$/, '.ts'));
+                if (script) {
+                  const metadata = Result.try(() => javascriptCompileDocument(script)).pipe(
+                    Result.getOrUndefined
+                  )?.metadata;
+                  if (metadata) {
+                    const memberLocation = metadata.classMembers?.find(member => member.name === cursorInfo.name)?.loc;
+                    return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+                  }
+                }
+                if (!this.componentIndexer) {
+                  Logger.warn('[onDefinition] Component indexer not available');
+                  return [];
+                }
+                const component = this.componentIndexer.findTagByURI(uri);
+                if (!component) {
+                  Logger.warn(
+                    `[onDefinition] Component not found for URI: ${uri}. This may indicate the component indexer hasn't finished indexing yet.`
+                  );
+                  return [];
+                }
+                const location = getClassMemberLocation(component, cursorInfo.name, this.fileSystemAccessor);
+                return location ? [location] : [];
+              },
+              catch: identity
+            }).pipe(
+              Result.getOrElse(error => {
+                Logger.error(`[onDefinition] Error getting class member location: ${getErrorMessage(error)}`, error);
+                return [];
+              })
+            );
+          })
+        ),
+        Match.whenOr('attributeValue', 'content', () => Effect.succeed([])),
+        Match.exhaustive
+      );
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(`[onDefinition] Unexpected error: ${getErrorMessage(error)}`, error);
+          return [];
+        })
+      ),
+      Effect.runPromise
+    );
   }
 
   public cursorInfo(
@@ -635,11 +658,14 @@ export abstract class BaseServer {
     if (!scanner || !offset || !doc) {
       return;
     }
+    /* eslint-disable functional/no-let -- The scanner tracks the current token, tag, and attribute as it advances. */
     let token: TokenType;
     let tag: string | undefined;
     let attributeName: string | undefined;
+    /* eslint-enable functional/no-let */
     const iterators: { name: string; range: { start: Position; end: Position } }[] = [];
 
+    // eslint-disable-next-line functional/no-loop-statements -- The stateful HTML scanner stops at the cursor without scanning the rest of the document.
     do {
       token = scanner.scan();
       if (token === TokenType.StartTag) {
@@ -740,15 +766,18 @@ export abstract class BaseServer {
    * Performs delayed initialization of context and component indexer
    * Files are loaded into fileSystemAccessor via onDidOpen events
    */
-  protected async performDelayedInitialization(): Promise<void> {
-    try {
+  protected performDelayedInitialization() {
+    return Effect.gen({ self: this }, function* () {
       this.context.initialize(this.workspaceType);
       const basePath = this.workspaceRoots[0];
-      const [html, js, ts] = await Promise.all([
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.html', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.js', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.ts', basePath)
-      ]);
+      const [html, js, ts] = yield* Effect.all(
+        [
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.html', basePath),
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.js', basePath),
+          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.ts', basePath)
+        ],
+        { concurrency: 'unbounded' }
+      );
       const hasLwcFiles = html.length > 0 || js.length > 0 || ts.length > 0;
       Logger.info(
         `[LWC] performDelayedInitialization: findFiles result html=${html.length} js=${js.length} ts=${ts.length} hasLwcFiles=${hasLwcFiles}`
@@ -762,7 +791,9 @@ export abstract class BaseServer {
       if (this.workspaceType === 'SFDX') {
         const folder0 = this.workspaceFolders[0];
         const sfdxProjectUri = folder0 ? Utils.joinPath(URI.parse(folder0.uri), 'sfdx-project.json').toString() : '';
-        const sfdxExists = sfdxProjectUri ? await this.fileSystemAccessor.fileExists(sfdxProjectUri) : false;
+        const sfdxExists = sfdxProjectUri
+          ? yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxProjectUri))
+          : false;
         if (!sfdxExists) {
           Logger.info(
             `[LWC] performDelayedInitialization: SFDX workspace but sfdx-project.json not found at ${sfdxProjectUri}, exiting early`
@@ -778,28 +809,36 @@ export abstract class BaseServer {
         workspaceFolderUri: this.workspaceFolders[0]?.uri
       });
 
-      await this.componentIndexer.init();
+      yield* Effect.tryPromise(() => this.componentIndexer.init());
 
       // Update data providers to use the new indexer
       this.lwcDataProvider = new LWCDataProvider({ indexer: this.componentIndexer });
       this.auraDataProvider = new AuraDataProvider({ indexer: this.componentIndexer });
-      this.typingIndexerData = await initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor);
+      this.typingIndexerData = yield* Effect.tryPromise(() =>
+        initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor)
+      );
       this.languageService = getLanguageService({
         customDataProviders: [this.lwcDataProvider, this.auraDataProvider],
         useDefaultDataProvider: false
       });
 
-      await this.context.configureProject();
-      await this.configureTypeScriptSupport();
+      yield* Effect.tryPromise(() => this.context.configureProject());
+      yield* Effect.tryPromise(() => this.configureTypeScriptSupport());
 
       // send notification that delayed initialization is complete (only if we have components)
       void this.connection.sendNotification(LWC_SERVER_READY_NOTIFICATION);
       this.isDelayedInitializationComplete = true;
-    } catch (error: unknown) {
-      Logger.error(
-        `Error during delayed initialization: ${getErrorMessage(error)}`,
-        error instanceof Error ? error : undefined
-      );
-    }
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const failure = Cause.squash(cause);
+          const error = Cause.isUnknownError(failure) ? failure.cause : failure;
+          Logger.error(
+            `Error during delayed initialization: ${getErrorMessage(error)}`,
+            isError(error) ? error : undefined
+          );
+        })
+      )
+    );
   }
 }

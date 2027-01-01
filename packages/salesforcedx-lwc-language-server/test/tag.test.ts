@@ -13,6 +13,7 @@ import {
   SFDX_WORKSPACE_ROOT,
   sfdxFileSystemAccessor
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
+import * as Effect from 'effect/Effect';
 import { join } from 'node:path';
 import type { Connection } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
@@ -66,10 +67,14 @@ describe('Tag', () => {
 
   describe('.new', () => {
     it('returns a new Tag', async () => {
-      const tag = await createTag({
-        file: filepath
-      });
+      const tag = await Effect.runPromise(createTag({ file: filepath }));
       expect(tag?.file).toEqual(filepath);
+    });
+
+    it('uses the file modification time when no update time is supplied', async () => {
+      vi.mocked(sfdxFileSystemAccessor.getFileStat).mockResolvedValueOnce(FILE_STAT);
+      const tag = await Effect.runPromise(createTag({ file: filepath }, sfdxFileSystemAccessor));
+      expect(tag.updatedAt).toEqual(new Date(FILE_STAT.mtime));
     });
   });
 
@@ -81,7 +86,7 @@ describe('Tag', () => {
       ['myComp_name', 'c-my-comp_name'],
       ['myURLValue', 'c-my-u-r-l-value']
     ])('maps %s to LWC name %s', async (name, expected) => {
-      const tag = await createTag({ file: join('lwc', name, `${name}.js`) });
+      const tag = await Effect.runPromise(createTag({ file: join('lwc', name, `${name}.js`) }));
       expect(getLwcName(tag)).toBe(expected);
     });
 
@@ -91,7 +96,7 @@ describe('Tag', () => {
       ['myComponent', 'c:myComponent'],
       ['myURLValue', 'c:myURLValue']
     ])('maps %s to Aura name %s', async (name, expected) => {
-      const tag = await createTag({ file: join('lwc', name, `${name}.js`) });
+      const tag = await Effect.runPromise(createTag({ file: join('lwc', name, `${name}.js`) }));
       expect(getAuraName(tag)).toBe(expected);
     });
   });
@@ -172,7 +177,7 @@ describe('Tag', () => {
 
     describe('#allLocations', () => {
       it('returns multiple files if present', async () => {
-        const allLocations = await getAllLocations(tag!, sfdxFileSystemAccessor);
+        const allLocations = await Effect.runPromise(getAllLocations(tag!, sfdxFileSystemAccessor));
         // At least .js + .html + .css (length can vary on Windows due to path normalization)
         expect(allLocations.length).toBeGreaterThanOrEqual(3);
         const uris = allLocations.map(loc => loc.uri);
