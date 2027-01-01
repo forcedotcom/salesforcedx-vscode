@@ -21,6 +21,7 @@ export {
   SF_CONFIG_ISV_DEBUGGER_URL
 } from './constants';
 export type { SetExceptionBreakpointsArguments } from './adapter/apexDebug';
+export { toolingSessionsLayer } from './core/toolingRuntime';
 export { VscodeDebuggerMessageType } from './vscodeDebuggerMessage';
 export type { VscodeDebuggerMessage } from './vscodeDebuggerMessage';
 export type { WorkspaceSettings } from './workspaceSettings';

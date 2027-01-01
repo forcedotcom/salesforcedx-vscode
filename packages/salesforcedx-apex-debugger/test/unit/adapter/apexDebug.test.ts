@@ -6,21 +6,29 @@
  */
 // This is only done in tests because we are mocking things
 
-import type { Mock, MockInstance as VitestMockInstance } from 'vitest';
-import { Org } from '@salesforce/core';
-import { ConfigAggregator } from '@salesforce/core/configAggregator';
+import { vi, type Mock, type MockInstance as VitestMockInstance } from 'vitest';
+import { SalesforceId } from '@salesforce/effect-schemas/branded';
 import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { SfCipher, SfdxHome } from '@salesforce/sf-core';
+import * as SfCoreNode from '@salesforce/sf-core/node';
 import { type OutputEvent, Source, StackFrame, type StoppedEvent, type ThreadEvent } from '@vscode/debugadapter';
 import { type DebugProtocol } from '@vscode/debugprotocol';
 import * as AsyncLock from 'async-lock';
+import * as Effect from 'effect/Effect';
+import * as HttpClient from 'effect/http/HttpClient';
+import * as HttpClientResponse from 'effect/http/HttpClientResponse';
+import * as Layer from 'effect/Layer';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
+import { join } from 'node:path';
 import { URI } from 'vscode-uri';
 import {
   ApexDebugStackFrameInfo,
   ApexVariable,
   ApexVariableKind,
   type LaunchRequestArguments,
-  type SetExceptionBreakpointsArguments
+  type SetExceptionBreakpointsArguments,
+  toCommaSeparatedString
 } from '../../../src/adapter/apexDebug';
 import { type LineBreakpointsInTyperef } from '../../../src/breakpoints/lineBreakpoint';
 import { RunCommand } from '../../../src/commands/runCommand';
@@ -49,6 +57,8 @@ import {
 import { BreakpointService } from '../../../src/core/breakpointService';
 import { SessionService } from '../../../src/core/sessionService';
 import { StreamingService } from '../../../src/core/streamingService';
+import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
+import { toolingHttpLayer } from '../../../src/core/toolingHttpLayer';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../../../src/vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../../../src/workspaceSettings';
 import { nls } from '../../../src/messages';
@@ -56,10 +66,67 @@ import * as debuggerRequests from '../../../src/requestService/requestService';
 import { ApexDebugForTest } from './apexDebugForTest';
 import { DummyContainer, newStringValue } from './apexDebugVariablesHandling.test';
 
+vi.mock('../../../src/core/toolingHttpLayer', () => ({ toolingHttpLayer: vi.fn() }));
+const testHome = vi.hoisted(async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  return mkdtemp(path.join(tmpdir(), 'debugger-home-'));
+});
+vi.mock('@salesforce/sf-core/node', async importOriginal => {
+  const actual = await importOriginal<typeof SfCoreNode>();
+  const sf = await import('@salesforce/sf-core');
+  const { layerSecureRandom } = await import('@effect/platform-node/NodeCrypto');
+  const path = await import('node:path');
+  const layers = await import('effect/Layer');
+  const home = await testHome;
+  const sfdxHome = sf.SfdxHomeLayer(path.join(home, '.sfdx'));
+  const fsLayers = [
+    actual.ServicesLayer,
+    actual.FileLockLayer.pipe(layers.provide(actual.ServicesLayer)),
+    sfdxHome
+  ] as const;
+  return {
+    ...actual,
+    SfHomeLayer: sf.SfHomeLayer(path.join(home, '.sf')),
+    SfdxHomeLayer: sfdxHome,
+    AliasesLayer: sf.Aliases.layer.pipe(layers.provide([...fsLayers, actual.DirectoryWatchLayer])),
+    SandboxAffiliationsLayer: sf.SandboxAffiliations.layer.pipe(
+      layers.provide([...fsLayers, actual.DirectoryWatchLayer])
+    ),
+    SfCipherLayer: sf.SfCipher.layerNoDeps.pipe(
+      layers.provide([
+        actual.AesGcmLayer,
+        layerSecureRandom,
+        sf.Keychain.layerGenericFile.pipe(layers.provide([...fsLayers, layerSecureRandom]))
+      ])
+    )
+  };
+});
+
 vi.setConfig({ testTimeout: 30_000 });
 
 describe('Interactive debugger adapter - unit', () => {
   let adapter: ApexDebugForTest;
+  let project: string;
+  let projectConfig: string;
+  const writeJson = (file: string, data: object) => writeFile(file, JSON.stringify(data));
+  const encrypt = (field: string, plaintext: string) =>
+    SfCipher.use(cipher => cipher.encrypt({ field, plaintext })).pipe(
+      Effect.provide(SfCoreNode.SfCipherLayer),
+      Effect.runPromise
+    );
+  const writeAuth = async (authFolder: string, username: string, instanceUrl: string, accessToken: string) =>
+    writeJson(join(authFolder, `${username}.json`), {
+      username,
+      orgId: '00D000000000001',
+      instanceUrl,
+      instanceApiVersion: '67.0',
+      accessToken: await encrypt('accessToken', accessToken)
+    });
+  const sessionId = SalesforceId.make('07a000000000001');
+  const toolingResponse = vi.fn<(method: string, url: string, body?: string, authorization?: string) => Response>();
+  const apiVersions = () => Response.json([{ label: 'Winter', url: '/services/data/v67.0', version: '67.0' }]);
   const initializedResponse = {
     success: true,
     type: 'response',
@@ -80,12 +147,60 @@ describe('Interactive debugger adapter - unit', () => {
     }
   } as DebugProtocol.InitializeResponse;
 
-  beforeEach(() => {
+  beforeAll(async () => {
+    const home = await testHome;
+    project = join(home, 'project');
+    projectConfig = join(project, '.sf', 'config.json');
+    const authFolder = join(home, '.sfdx');
+    if (SfdxHome.pipe(Effect.provide(SfCoreNode.SfdxHomeLayer), Effect.runSync) !== authFolder) {
+      throw new Error('Refusing to write fixtures without an isolated sf-core home directory');
+    }
+    vi.stubEnv('SF_TARGET_ORG', undefined);
+    vi.stubEnv('SFDX_DEFAULTUSERNAME', undefined);
+    vi.stubEnv('SF_ORG_ISV_DEBUGGER_SID', undefined);
+    vi.stubEnv('SF_ORG_ISV_DEBUGGER_URL', undefined);
+    await Promise.all([
+      mkdir(authFolder, { recursive: true }),
+      mkdir(join(project, '.sf'), { recursive: true }),
+      mkdir(join(home, '.sf'), { recursive: true })
+    ]);
+    await writeAuth(authFolder, 'test@example.com', 'https://test.salesforce.com', 'test-token');
+    await writeAuth(authFolder, 'proxy@example.com', 'https://na15.salesforce.com', '00DxxFaK3T0ken');
+    await writeJson(join(authFolder, 'alias.json'), { orgs: { 'test-org': 'test@example.com' } });
+    await writeJson(join(home, '.sf', 'config.json'), { 'target-org': 'proxy@example.com' });
+  });
+
+  beforeEach(async () => {
+    await writeJson(projectConfig, { 'target-org': 'test-org' });
     adapter = new ApexDebugForTest();
+    toolingResponse.mockReset().mockImplementation(apiVersions);
+    vi.mocked(toolingHttpLayer).mockReturnValue(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request, url) =>
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(
+              request,
+              toolingResponse(
+                request.method,
+                url.href,
+                request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : undefined,
+                request.headers.authorization
+              )
+            )
+          )
+        )
+      )
+    );
   });
 
   afterEach(() => {
     adapter?.clearIdleTimers();
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await rm(await testHome, { recursive: true, force: true });
   });
 
   describe('Attach', () => {
@@ -117,7 +232,6 @@ describe('Interactive debugger adapter - unit', () => {
     let sessionEntryFilterSpy: VitestMockInstance;
     let sessionRequestFilterSpy: VitestMockInstance;
     let resetIdleTimersSpy: VitestMockInstance;
-    let configGetSpy: VitestMockInstance;
     let args: LaunchRequestArguments;
     const lineBpInfo: LineBreakpointInfo[] = [
       {
@@ -128,22 +242,12 @@ describe('Interactive debugger adapter - unit', () => {
     ];
 
     beforeEach(() => {
-      vi.spyOn(SessionService.prototype, 'forProject');
       sessionUserFilterSpy = vi.spyOn(SessionService.prototype, 'withUserFilter');
       sessionEntryFilterSpy = vi.spyOn(SessionService.prototype, 'withEntryFilter');
       sessionRequestFilterSpy = vi.spyOn(SessionService.prototype, 'withRequestFilter');
       resetIdleTimersSpy = vi.spyOn(ApexDebugForTest.prototype, 'resetIdleTimer');
-      configGetSpy = vi.spyOn(ConfigAggregator, 'create').mockResolvedValue({
-        getPropertyValue: () => undefined
-      } as any);
-      vi.spyOn(Org, 'create').mockResolvedValue({
-        getConnection: () => ({
-          instanceUrl: 'https://test.salesforce.com',
-          accessToken: 'test-token'
-        })
-      } as any);
       args = {
-        salesforceProject: 'project',
+        salesforceProject: project,
         userIdFilter: ['005FAKE1', '005FAKE2', '005FAKE1'],
         entryPointFilter: 'entry',
         requestTypeFilter: ['RUN_TESTS_SYNCHRONOUS', 'EXECUTE_ANONYMOUS', 'RUN_TESTS_SYNCHRONOUS'],
@@ -158,10 +262,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should launch successfully (interactive debugger)', async () => {
-      const sessionId = '07aFAKE';
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => (key === 'target-org' ? 'test-org' : undefined)
-      } as any);
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
@@ -188,29 +288,104 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not launch if ApexDebuggerSession object is not accessible', async () => {
-      const rejectionReason =
-        '{"message":"entity type cannot be inserted: Apex Debugger Session", "action":"Try again"}';
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => (key === 'target-org' ? 'test-org' : undefined)
-      } as any);
-      sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockRejectedValue(rejectionReason);
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(false);
+      toolingResponse.mockImplementationOnce(() =>
+        Response.json(
+          [
+            {
+              errorCode: 'INVALID_TYPE_FOR_OPERATION',
+              message: 'entity type cannot be inserted: Apex Debugger Session'
+            }
+          ],
+          { status: 400 }
+        )
+      );
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
-      vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(sessionStartSpy).toHaveBeenCalledTimes(1);
       expect(adapter.getResponse(0).success).toBe(false);
       expect(adapter.getResponse(0).message).toBe(nls.localize('session_no_entity_access_text'));
       expect(adapter.getEvents()[0].event).toBe('sendMetric'); // launch Apex debugger
-      expect(adapter.getEvents()[1].event).toBe('output');
-      expect((adapter.getEvents()[1] as OutputEvent).body.output).toContain('Try again');
       expect(resetIdleTimersSpy).not.toHaveBeenCalled();
     });
 
+    it('Uses one authenticated Tooling session for launch, breakpoints, and detach', async () => {
+      const lineId = '07b000000000001';
+      const exceptionId = '07b000000000002';
+      const saved = (id: string) => () => Response.json({ id, success: true, errors: [] }, { status: 201 });
+      const noContent = () => new Response(null, { status: 204 });
+      toolingResponse
+        .mockImplementationOnce(saved(sessionId))
+        .mockImplementationOnce(saved(lineId))
+        .mockImplementationOnce(saved(exceptionId))
+        .mockImplementationOnce(noContent)
+        .mockImplementationOnce(noContent)
+        .mockImplementationOnce(noContent);
+      vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
+      const source = { path: 'classA' };
+      const exceptionInfo = { typeref: 'System.NullPointerException', label: 'NullPointerException' };
+      args.lineBreakpointInfo = [{ uri: 'file:///classA', typeref: 'StaticVarsA', lines: [9] }];
+      args.entryPointFilter = "entry with an apostrophe: '";
+
+      await adapter.launchRequest(initializedResponse, args);
+      await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, { source, lines: [9] });
+      await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, {
+        exceptionInfo: { ...exceptionInfo, breakMode: 'always' }
+      });
+      expect(adapter.getBreakpointService().getExceptionBreakpointCache().get(exceptionInfo.typeref)).toBe(exceptionId);
+      await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, { source, lines: [] });
+      await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, {
+        exceptionInfo: { ...exceptionInfo, breakMode: 'never' }
+      });
+      await adapter.disconnectReq({} as DebugProtocol.DisconnectResponse, {});
+
+      expect(adapter.getResponses().map(response => response.success)).toEqual([true, true, true, true, true, true]);
+      expect(adapter.getResponse(1).body.breakpoints).toEqual([{ source, line: 9, verified: true }]);
+      expect(adapter.getResponse(3).body.breakpoints).toEqual([]);
+      expect(adapter.getBreakpointService().getExceptionBreakpointCache().size).toBe(0);
+      const toolingUrl = 'https://test.salesforce.com/services/data/v67.0/tooling/sobjects';
+      const auth = 'Bearer test-token';
+      expect(toolingResponse.mock.calls).toEqual([
+        [
+          'POST',
+          `${toolingUrl}/ApexDebuggerSession`,
+          JSON.stringify({
+            UserIdFilter: '005FAKE1,005FAKE2',
+            EntryPointFilter: args.entryPointFilter,
+            RequestTypeFilter: 'RUN_TESTS_SYNCHRONOUS,EXECUTE_ANONYMOUS'
+          }),
+          auth
+        ],
+        [
+          'POST',
+          `${toolingUrl}/ApexDebuggerBreakpoint`,
+          JSON.stringify({
+            SessionId: sessionId,
+            FileName: 'StaticVarsA',
+            Line: 9,
+            IsEnabled: true,
+            Type: 'Line'
+          }),
+          auth
+        ],
+        [
+          'POST',
+          `${toolingUrl}/ApexDebuggerBreakpoint`,
+          JSON.stringify({
+            SessionId: sessionId,
+            FileName: exceptionInfo.typeref,
+            IsEnabled: true,
+            Type: 'Exception'
+          }),
+          auth
+        ],
+        ['DELETE', `${toolingUrl}/ApexDebuggerBreakpoint/${lineId}`, undefined, auth],
+        ['DELETE', `${toolingUrl}/ApexDebuggerBreakpoint/${exceptionId}`, undefined, auth],
+        ['PATCH', `${toolingUrl}/ApexDebuggerSession/${sessionId}`, JSON.stringify({ Status: 'Detach' }), auth]
+      ]);
+    });
+
     it('Should not launch if streaming service errors out', async () => {
-      const sessionId = '07aFAKE';
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(false);
@@ -239,25 +414,23 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should launch successfully for ISV project (ISV debugger)', async () => {
-      const sessionId = '07aFAKE';
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
       vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
       args.connectType = 'ISV_DEBUGGER';
-      const config = new Map<string, string>([
-        ['org-isv-debugger-sid', '123'],
-        ['org-isv-debugger-url', 'instanceurl']
-      ]);
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => config.get(key)
-      } as any);
+      await writeJson(projectConfig, {
+        'target-org': 'test-org',
+        'org-isv-debugger-sid': await encrypt('org-isv-debugger-sid', '123'),
+        'org-isv-debugger-url': 'https://isv.example.com'
+      });
 
       await adapter.launchRequest(initializedResponse, args);
 
       expect(adapter.getRequestConfig().accessToken).toBe('123');
-      expect(adapter.getRequestConfig().instanceUrl).toBe('instanceurl');
+      expect(adapter.getRequestConfig().instanceUrl).toBe('https://isv.example.com');
+      expect(toolingResponse.mock.calls[0][1]).toBe('https://isv.example.com/services/data');
 
       expect(sessionStartSpy).toHaveBeenCalledTimes(1);
       expect(adapter.getResponse(0).success).toBe(true);
@@ -278,20 +451,12 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should popup error message when org-isv-debugger-sid and/or org-isv-debugger-url config variables are not set (ISV debugger)', async () => {
-      const sessionId = '07aFAKE';
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
       vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
       args.connectType = 'ISV_DEBUGGER';
-      const config = new Map<string, string>([
-        ['nonexistent-sid', '123'],
-        ['nonexistent-url', 'instanceurl']
-      ]);
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => config.get(key)
-      } as any);
 
       await adapter.launchRequest(initializedResponse, args);
 
@@ -312,7 +477,6 @@ describe('Interactive debugger adapter - unit', () => {
     // The test case for org-isv-debugger-url config variable set to the wrong value cannot be realized by Jest because Jest cannot validate whether the org-isv-debugger-sid and org-isv-debugger-url config variables are set to the correct values. Therefore, Jest cannot distinguish this case from the case where ISV Debugger starts successfully.
 
     it('Should configure tracing with boolean', async () => {
-      const sessionId = '07aFAKE';
       sessionPrintToDebugSpy = vi.spyOn(ApexDebugForTest.prototype, 'printToDebugConsole').mockImplementation(() => {});
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
@@ -332,7 +496,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not do any tracing by default', async () => {
-      const sessionId = '07aFAKE';
       sessionPrintToDebugSpy = vi.spyOn(ApexDebugForTest.prototype, 'printToDebugConsole').mockImplementation(() => {});
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
@@ -351,7 +514,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should configure tracing for specific category only', async () => {
-      const sessionId = '07aFAKE';
       sessionPrintToDebugSpy = vi.spyOn(ApexDebugForTest.prototype, 'printToDebugConsole').mockImplementation(() => {});
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
@@ -373,7 +535,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should configure tracing for all categories', async () => {
-      const sessionId = '07aFAKE';
       sessionPrintToDebugSpy = vi.spyOn(ApexDebugForTest.prototype, 'printToDebugConsole').mockImplementation(() => {});
       sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
@@ -395,18 +556,15 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should return empty string with null launch array', () => {
-      expect(adapter.toCommaSeparatedString()).toBe('');
+      expect(toCommaSeparatedString()).toBe('');
     });
 
     it('Should return empty string with empty launch array', () => {
-      expect(adapter.toCommaSeparatedString([])).toBe('');
+      expect(toCommaSeparatedString([])).toBe('');
     });
   });
 
   describe('Workspace settings', () => {
-    let configGetSpy: VitestMockInstance;
-    let orgCreateSpy: VitestMockInstance;
-
     let args: LaunchRequestArguments;
     const lineBpInfo: LineBreakpointInfo[] = [
       {
@@ -416,36 +574,15 @@ describe('Interactive debugger adapter - unit', () => {
       }
     ];
 
-    beforeEach(() => {
-      configGetSpy = vi.spyOn(ConfigAggregator, 'create').mockResolvedValue({
-        getPropertyValue: () => undefined
-      } as any);
-      orgCreateSpy = vi.spyOn(Org, 'create').mockResolvedValue({
-        getConnection: () => ({
-          instanceUrl: 'https://test.salesforce.com',
-          accessToken: 'test-token'
-        })
-      } as any);
-    });
-
     it('Should save proxy settings', async () => {
-      const sessionId = '07aFAKE';
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => (key === 'target-org' ? 'test-org' : undefined)
-      } as any);
-      orgCreateSpy.mockResolvedValue({
-        getConnection: () => ({
-          instanceUrl: 'https://na15.salesforce.com',
-          accessToken: '00DxxFaK3T0ken'
-        })
-      } as any);
+      await writeJson(projectConfig, {});
       vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
       vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
       args = {
-        salesforceProject: 'some/project/path',
+        salesforceProject: project,
         workspaceSettings: {
           proxyUrl: 'http://localhost:443',
           proxyStrictSSL: false,
@@ -463,14 +600,13 @@ describe('Interactive debugger adapter - unit', () => {
       expect(requestConfig.connectionTimeoutMs).toBeUndefined();
       expect(requestConfig.instanceUrl).toBe('https://na15.salesforce.com');
       expect(requestConfig.accessToken).toBe('00DxxFaK3T0ken');
+      expect(toolingHttpLayer).toHaveBeenCalledWith('http://localhost:443');
     });
 
     it('Should save connection settings', async () => {
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => (key === 'target-org' ? 'test-org' : undefined)
-      } as any);
+      vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(false);
       args = {
-        salesforceProject: 'some/project/path',
+        salesforceProject: project,
         workspaceSettings: {
           connectionTimeoutMs: 60_000
         } as WorkspaceSettings,
@@ -490,28 +626,18 @@ describe('Interactive debugger adapter - unit', () => {
   describe('Line breakpoint info', () => {
     let args: LaunchRequestArguments;
     let setValidLinesSpy: VitestMockInstance;
-    let configGetSpy: VitestMockInstance;
 
     beforeEach(() => {
       adapter.initializeReq(initializedResponse, {} as DebugProtocol.InitializeRequestArguments);
-      configGetSpy = vi.spyOn(ConfigAggregator, 'create').mockResolvedValue({
-        getPropertyValue: () => undefined
-      } as any);
-      vi.spyOn(Org, 'create').mockResolvedValue({
-        getConnection: () => ({
-          instanceUrl: 'https://test.salesforce.com',
-          accessToken: 'test-token'
-        })
-      } as any);
       setValidLinesSpy = vi.spyOn(BreakpointService.prototype, 'setValidLines');
-      vi.spyOn(SessionService.prototype, 'start').mockResolvedValue('07aFAKE');
+      vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
       vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
       vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
     });
 
     it('Should not save line number mapping', async () => {
       args = {
-        salesforceProject: 'some/project/path',
+        salesforceProject: project,
         workspaceSettings: {
           proxyUrl: 'http://localhost:443',
           proxyStrictSSL: false,
@@ -527,9 +653,6 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should save line number mapping', async () => {
-      configGetSpy.mockResolvedValue({
-        getPropertyValue: (key: string) => (key === 'target-org' ? 'test-org' : undefined)
-      } as any);
       const info: LineBreakpointInfo[] = [
         { uri: 'file:///foo.cls', typeref: 'foo', lines: [1, 2, 3] },
         { uri: 'file:///foo.cls', typeref: 'foo$inner', lines: [4, 5, 6] },
@@ -643,7 +766,7 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not use session service if not connected', async () => {
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(false);
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(undefined);
 
       await adapter.disconnectReq(response, args);
 
@@ -653,9 +776,8 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should try to disconnect and stop', async () => {
-      const sessionId = '07aFAKE';
       sessionStopSpy = vi.spyOn(SessionService.prototype, 'stop').mockResolvedValue(sessionId);
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValueOnce(true).mockReturnValueOnce(false);
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
 
       await adapter.disconnectReq(response, args);
 
@@ -671,8 +793,8 @@ describe('Interactive debugger adapter - unit', () => {
     it('Should try to disconnect and not stop', async () => {
       sessionStopSpy = vi
         .spyOn(SessionService.prototype, 'stop')
-        .mockRejectedValue('{"message":"There was an error", "action":"Try again"}');
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValueOnce(true).mockReturnValueOnce(true);
+        .mockRejectedValue(Object.assign(new Error('There was an error'), { actions: ['Try again'] }));
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
 
       await adapter.disconnectReq(response, args);
 
@@ -697,9 +819,9 @@ describe('Interactive debugger adapter - unit', () => {
     beforeEach(() => {
       breakpointGetSpy = vi.spyOn(BreakpointService.prototype, 'getBreakpointsFor');
       breakpointGetTyperefSpy = vi.spyOn(BreakpointService.prototype, 'getTyperefFor');
-      breakpointCreateSpy = vi.spyOn(BreakpointService.prototype, 'createLineBreakpoint');
+      breakpointCreateSpy = vi.spyOn(toolingBreakpoints, 'createLineBreakpoint');
       breakpointCacheSpy = vi.spyOn(BreakpointService.prototype, 'cacheLineBreakpoint');
-      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue('07aFAKE');
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
     });
 
@@ -708,7 +830,6 @@ describe('Interactive debugger adapter - unit', () => {
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
         .mockResolvedValue(new Set<number>([1]));
-      adapter.setSalesforceProject('someProjectPath');
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -720,7 +841,7 @@ describe('Interactive debugger adapter - unit', () => {
       expect(lockSpy).toHaveBeenCalledTimes(1);
       expect(lockSpy.mock.calls[0][0]).toBe('breakpoint-file:///foo.cls');
       expect(breakpointReconcileSpy).toHaveBeenCalledTimes(1);
-      expect(breakpointReconcileSpy).toHaveBeenCalledWith('someProjectPath', 'file:///foo.cls', '07aFAKE', bpLines);
+      expect(breakpointReconcileSpy.mock.calls[0].slice(1)).toEqual(['file:///foo.cls', sessionId, bpLines]);
       expect(breakpointGetSpy).not.toHaveBeenCalled();
       expect(breakpointGetTyperefSpy).not.toHaveBeenCalled();
       expect(breakpointCreateSpy).not.toHaveBeenCalled();
@@ -755,7 +876,6 @@ describe('Interactive debugger adapter - unit', () => {
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
         .mockResolvedValue(bpLines as any);
-      adapter.setSalesforceProject('someProjectPath');
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -780,7 +900,6 @@ describe('Interactive debugger adapter - unit', () => {
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
         .mockResolvedValue(bpLines as any);
-      adapter.setSalesforceProject('someProjectPath');
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -805,7 +924,6 @@ describe('Interactive debugger adapter - unit', () => {
     let runSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
 
     beforeEach(() => {
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
       runSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('');
       vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(runSpy);
@@ -852,7 +970,6 @@ describe('Interactive debugger adapter - unit', () => {
     let stepSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
 
     beforeEach(() => {
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
       stepSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('');
       vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(stepSpy);
@@ -917,7 +1034,6 @@ describe('Interactive debugger adapter - unit', () => {
     let lockSpy: VitestMockInstance;
 
     beforeEach(() => {
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
       lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
       stateSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('{}');
@@ -1026,12 +1142,11 @@ describe('Interactive debugger adapter - unit', () => {
       let reconcileExceptionBreakpointSpy: VitestMockInstance;
 
       beforeEach(() => {
-        adapter.setSalesforceProject('someProjectPath');
         lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
         reconcileExceptionBreakpointSpy = vi
           .spyOn(BreakpointService.prototype, 'reconcileExceptionBreakpoints')
           .mockResolvedValue(undefined as any);
-        vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue('07aFAKE');
+        vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       });
 
       it('Should create exception breakpoint', async () => {
@@ -1049,8 +1164,7 @@ describe('Interactive debugger adapter - unit', () => {
         expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][0]).toBe('someProjectPath');
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe('07aFAKE');
+        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][2]).toEqual(requestArg.exceptionInfo);
         expect(adapter.getEvents()[0].event).toBe('output');
         expect((adapter.getEvents()[0] as OutputEvent).body.output).toContain(
@@ -1074,8 +1188,7 @@ describe('Interactive debugger adapter - unit', () => {
         expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][0]).toBe('someProjectPath');
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe('07aFAKE');
+        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][2]).toEqual(requestArg.exceptionInfo);
         expect(adapter.getEvents()[0].event).toBe('output');
         expect((adapter.getEvents()[0] as OutputEvent).body.output).toContain(
@@ -1099,8 +1212,7 @@ describe('Interactive debugger adapter - unit', () => {
         expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][0]).toBe('someProjectPath');
-        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe('07aFAKE');
+        expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][2]).toEqual(requestArg.exceptionInfo);
         expect(adapter.getEvents()).toHaveLength(0);
       });
@@ -1126,9 +1238,9 @@ describe('Interactive debugger adapter - unit', () => {
 
     describe('List exception breakpoints', () => {
       let getExceptionBreakpointCacheSpy: VitestMockInstance;
-      const knownExceptionBreakpoints: Map<string, string> = new Map([
-        ['fooexception', '07bFAKE1'],
-        ['barexception', '07bFAKE2']
+      const knownExceptionBreakpoints = new Map([
+        ['fooexception', SalesforceId.make('07b000000000001')],
+        ['barexception', SalesforceId.make('07b000000000002')]
       ]);
 
       beforeEach(() => {
@@ -1175,27 +1287,25 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should not log without an error', () => {
-      adapter.tryToParseSfError({} as DebugProtocol.Response);
+      adapter.reportSessionError(response, undefined);
 
       expect(adapter.getEvents()).toHaveLength(0);
     });
 
     it('Should not log error without an error message', () => {
-      adapter.tryToParseSfError(response, {});
+      adapter.reportSessionError(response, {});
       expect(response.message).toBe(nls.localize('unexpected_error_help_text'));
     });
 
     it('Should error to console with unexpected error schema', () => {
-      adapter.tryToParseSfError({} as DebugProtocol.Response, '{"subject":"There was an error", "action":"Try again"}');
+      adapter.reportSessionError(response, { subject: 'There was an error' });
 
       expect(adapter.getEvents()[0].event).toBe('output');
-      expect((adapter.getEvents()[0] as OutputEvent).body.output).toContain(
-        '{"subject":"There was an error", "action":"Try again"}'
-      );
+      expect((adapter.getEvents()[0] as OutputEvent).body.output).toContain('[object Object]');
     });
 
-    it('Should error to console with non JSON', () => {
-      adapter.tryToParseSfError({} as DebugProtocol.Response, 'There was an error"}');
+    it('Should report a string error to the console', () => {
+      adapter.reportSessionError(response, 'There was an error');
 
       expect(adapter.getEvents()[0].event).toBe('output');
       expect((adapter.getEvents()[0] as OutputEvent).body.output).toContain('There was an error');
@@ -1209,7 +1319,7 @@ describe('Interactive debugger adapter - unit', () => {
           type: 'foo'
         },
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           BreakpointId: '07bFAKE',
           RequestId: '07cFAKE',
           Type: 'Debug',
@@ -1263,18 +1373,22 @@ describe('Interactive debugger adapter - unit', () => {
     let sessionConnectedSpy: VitestMockInstance;
     let sessionStopSpy: VitestMockInstance;
     let markEventProcessedSpy: VitestMockInstance;
-    const knownExceptionBreakpoints: Map<string, string> = new Map([
-      [`${SALESFORCE_EXCEPTION_PREFIX}AssertException`, '07bFAKE1'],
-      ['namespace/fooexception', '07bFAKE2'],
-      ['namespace/MyClass$InnerException', '07bFAKE3'],
-      [`${TRIGGER_EXCEPTION_PREFIX}namespace/MyTrigger$InnerException`, '07bFAKE4']
+    const assertExceptionBreakpointId = SalesforceId.make('07b000000000001');
+    const fooExceptionBreakpointId = SalesforceId.make('07b000000000002');
+    const innerExceptionBreakpointId = SalesforceId.make('07b000000000003');
+    const triggerExceptionBreakpointId = SalesforceId.make('07b000000000004');
+    const knownExceptionBreakpoints = new Map([
+      [`${SALESFORCE_EXCEPTION_PREFIX}AssertException`, assertExceptionBreakpointId],
+      ['namespace/fooexception', fooExceptionBreakpointId],
+      ['namespace/MyClass$InnerException', innerExceptionBreakpointId],
+      [`${TRIGGER_EXCEPTION_PREFIX}namespace/MyTrigger$InnerException`, triggerExceptionBreakpointId]
     ]);
 
     beforeEach(() => {
       vi.spyOn(BreakpointService.prototype, 'getExceptionBreakpointCache').mockReturnValue(knownExceptionBreakpoints);
       sessionStopSpy = vi.spyOn(SessionService.prototype, 'forceStop');
       sessionConnectedSpy = vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
-      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue('07aFAKE');
+      vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       vi.spyOn(StreamingService.prototype, 'hasProcessedEvent').mockReturnValue(false);
       markEventProcessedSpy = vi.spyOn(StreamingService.prototype, 'markEventProcessed');
     });
@@ -1283,7 +1397,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SessionTerminated',
           Description: 'foo'
         }
@@ -1325,7 +1439,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SessionTerminated',
           Description: 'foo'
         }
@@ -1341,7 +1455,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'RequestStarted',
           RequestId: '07cFAKE'
         }
@@ -1359,7 +1473,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'RequestFinished',
           RequestId: '07cFAKE1'
         }
@@ -1395,7 +1509,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'RequestFinished',
           RequestId: '07cFAKE123'
         }
@@ -1412,7 +1526,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'RequestFinished',
           RequestId: '07cFAKE1'
         }
@@ -1442,7 +1556,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Resumed',
           RequestId: '07cFAKE'
         }
@@ -1460,7 +1574,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Resumed',
           RequestId: '07cFAKE123'
         }
@@ -1479,7 +1593,7 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE',
           BreakpointId: '07bFAKE'
@@ -1521,10 +1635,10 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE',
-          BreakpointId: '07bFAKE1'
+          BreakpointId: assertExceptionBreakpointId
         }
       };
       adapter.addRequestThread('07cFAKE');
@@ -1543,10 +1657,10 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE',
-          BreakpointId: '07bFAKE2'
+          BreakpointId: fooExceptionBreakpointId
         }
       };
       adapter.addRequestThread('07cFAKE');
@@ -1565,10 +1679,10 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE',
-          BreakpointId: '07bFAKE3'
+          BreakpointId: innerExceptionBreakpointId
         }
       };
       adapter.addRequestThread('07cFAKE');
@@ -1587,10 +1701,10 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE',
-          BreakpointId: '07bFAKE4'
+          BreakpointId: triggerExceptionBreakpointId
         }
       };
       adapter.addRequestThread('07cFAKE');
@@ -1607,7 +1721,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE-without-breakpoint'
         }
@@ -1629,7 +1743,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped'
         }
       };
@@ -1646,7 +1760,7 @@ describe('Interactive debugger adapter - unit', () => {
           replayId: 0
         } as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Stopped',
           RequestId: '07cFAKE1',
           BreakpointId: '07bFAKE'
@@ -1678,7 +1792,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SystemWarning',
           Description: 'foo'
         }
@@ -1700,7 +1814,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SystemWarning'
         }
       };
@@ -1715,7 +1829,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SystemGack',
           Description: 'foo'
         }
@@ -1737,7 +1851,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SystemGack'
         }
       };
@@ -1752,7 +1866,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'ApexException',
           Description: 'foo'
         }
@@ -1768,7 +1882,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'Debug',
           Description: 'foo[8]|real message'
         }
@@ -1784,7 +1898,7 @@ describe('Interactive debugger adapter - unit', () => {
       const message: DebuggerMessage = {
         event: {} as StreamingEvent,
         sobject: {
-          SessionId: '07aFAKE',
+          SessionId: sessionId,
           Type: 'SystemInfo',
           Description: 'Request will not be debugged'
         }

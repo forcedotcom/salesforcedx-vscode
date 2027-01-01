@@ -715,12 +715,15 @@ importers:
       '@effect/platform-node':
         specifier: ^4.2.1
         version: 4.2.1(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
-      '@salesforce/core':
-        specifier: 9.6.0
-        version: 9.6.0
+      '@salesforce/effect-schemas':
+        specifier: ^1.2.0
+        version: 1.2.0(effect@4.2.2)
       '@salesforce/salesforcedx-utils':
         specifier: workspace:*
         version: link:../salesforcedx-utils
+      '@salesforce/sf-core':
+        specifier: ^0.6.1
+        version: 0.6.2(effect@4.2.2)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@salesforce/vscode-i18n':
         specifier: workspace:*
         version: link:../salesforcedx-vscode-i18n
@@ -733,21 +736,12 @@ importers:
       async-lock:
         specifier: 1.4.1
         version: 1.4.1
-      cross-spawn:
-        specifier: 7.1.2
-        version: 7.1.2
       effect:
         specifier: ^4.2.2
         version: 4.2.2
       faye:
         specifier: 1.4.1
         version: 1.4.1
-      rxjs:
-        specifier: ^7.8.2
-        version: 7.8.2
-      tree-kill:
-        specifier: ^1.1.0
-        version: 1.2.2
       vscode-uri:
         specifier: ^3.1.0
         version: 3.2.0
@@ -10763,10 +10757,6 @@ packages:
     engines: {node: '>=10.0'}
     peerDependencies:
       tslib: '2'
-
-  tree-kill@1.2.2:
-    resolution: {integrity: sha512-L0Orpi8qGpRG//Nd+H90vFB+3iHnue1zSSGmNOOCh1GLJ7rUKVwV2HvijphGQS2UmhUZewS9VgvxYIdgr+fG1A==}
-    hasBin: true
 
   truncate-utf8-bytes@1.0.2:
     resolution: {integrity: sha512-95Pu1QXQvruGEhv62XCMO3Mm90GscOCClvrIUwCM0PYOXK3kaF3l3sIHxx71ThJfcbM2O5Au6SO3AWCSEfW4mQ==}
@@ -21836,8 +21826,6 @@ snapshots:
   tree-dump@1.1.0(tslib@2.9.1):
     dependencies:
       tslib: 2.9.1
-
-  tree-kill@1.2.2: {}
 
   truncate-utf8-bytes@1.0.2:
     dependencies:
