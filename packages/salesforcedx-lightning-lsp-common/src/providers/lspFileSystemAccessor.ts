@@ -193,47 +193,53 @@ export class LspFileSystemAccessor {
   }
 
   public async updateFileContent(uri: string, content: string): Promise<void> {
-    const normalizedUri = normalizePath(uri);
-    const { connection } = this;
-    if (connection) {
-      const fileUri = getFileUriForPath(normalizedUri, this.workspaceFolderUri);
-      const edit: WorkspaceEdit = {
-        documentChanges: [
-          CreateFile.create(fileUri, { overwrite: true }),
-          TextDocumentEdit.create({ uri: fileUri, version: null }, [TextEdit.insert(Position.create(0, 0), content)])
-        ]
-      };
-      return Effect.tryPromise({
-        try: () =>
-          connection.sendRequest(ApplyWorkspaceEditRequest.type, {
-            label: `Create ${path.basename(normalizedUri)}`,
-            edit
+    return Effect.runPromise(this.updateFileContentEffect(uri, content));
+  }
+
+  public updateFileContentEffect(uri: string, content: string) {
+    return Effect.suspend(() => {
+      const normalizedUri = normalizePath(uri);
+      const { connection } = this;
+      if (connection) {
+        const fileUri = getFileUriForPath(normalizedUri, this.workspaceFolderUri);
+        const edit: WorkspaceEdit = {
+          documentChanges: [
+            CreateFile.create(fileUri, { overwrite: true }),
+            TextDocumentEdit.create({ uri: fileUri, version: null }, [TextEdit.insert(Position.create(0, 0), content)])
+          ]
+        };
+        return Effect.tryPromise({
+          try: () =>
+            connection.sendRequest(ApplyWorkspaceEditRequest.type, {
+              label: `Create ${path.basename(normalizedUri)}`,
+              edit
+            }),
+          catch: error => new WorkspaceEditError({ message: getMessageFromError(error) })
+        }).pipe(
+          Effect.catch(error => {
+            const message = getMessageFromError(error);
+            return message.includes('connection got disposed') || message.includes('Pending response rejected')
+              ? Effect.void
+              : Effect.fail(error);
           }),
-        catch: error => new WorkspaceEditError({ message: getMessageFromError(error) })
-      }).pipe(
-        Effect.catch(error => {
-          const message = getMessageFromError(error);
-          return message.includes('connection got disposed') || message.includes('Pending response rejected')
-            ? Effect.void
-            : Effect.fail(error);
-        }),
-        Effect.flatMap(result =>
-          !result || result.applied
-            ? Effect.void
-            : Effect.fail(
-                new WorkspaceEditError({
-                  message: `Failed to create file ${normalizedUri}: ${result.failureReason ?? 'Unknown error'}`
-                })
-              )
-        ),
-        Effect.tapError(error =>
-          Effect.sync(() =>
-            Logger.error(`[LspFileSystemAccessor] Failed to create file via LSP: ${normalizedUri}`, error)
+          Effect.flatMap(result =>
+            !result || result.applied
+              ? Effect.void
+              : Effect.fail(
+                  new WorkspaceEditError({
+                    message: `Failed to create file ${normalizedUri}: ${result.failureReason ?? 'Unknown error'}`
+                  })
+                )
+          ),
+          Effect.tapError(error =>
+            Effect.sync(() =>
+              Logger.error(`[LspFileSystemAccessor] Failed to create file via LSP: ${normalizedUri}`, error)
+            )
           )
-        ),
-        Effect.runPromise
-      );
-    }
+        );
+      }
+      return Effect.void;
+    });
   }
 
   public async getFileContent(uri: string): Promise<string | undefined> {
@@ -274,20 +280,27 @@ export class LspFileSystemAccessor {
   }
 
   public async findFilesWithGlobAsync(pattern: string, basePath: NormalizedPath): Promise<NormalizedPath[]> {
-    const { connection } = this;
-    if (!connection) return [];
-    return Effect.tryPromise(() => {
-      const baseFolderUri = getFileUriForPath(basePath, this.workspaceFolderUri);
-      const params: WorkspaceFindFilesParams = { baseFolderUri, pattern };
-      return connection.sendRequest<WorkspaceFindFilesResult>(WORKSPACE_FIND_FILES_REQUEST, params);
-    }).pipe(
-      Effect.timeout(Duration.seconds(8)),
-      Effect.map(result =>
-        result?.error || !result?.uris ? [] : result.uris.map(uri => uriToNormalizedPath(uri, this.workspaceFolderUri))
-      ),
-      Effect.catchCause(() => Effect.succeed([])),
-      Effect.runPromise
-    );
+    return Effect.runPromise(this.findFilesWithGlob(pattern, basePath));
+  }
+
+  public findFilesWithGlob(pattern: string, basePath: NormalizedPath) {
+    return Effect.suspend(() => {
+      const { connection } = this;
+      if (!connection) return Effect.succeed([]);
+      return Effect.tryPromise(() => {
+        const baseFolderUri = getFileUriForPath(basePath, this.workspaceFolderUri);
+        const params: WorkspaceFindFilesParams = { baseFolderUri, pattern };
+        return connection.sendRequest<WorkspaceFindFilesResult>(WORKSPACE_FIND_FILES_REQUEST, params);
+      }).pipe(
+        Effect.timeout(Duration.seconds(8)),
+        Effect.map(result =>
+          result?.error || !result?.uris
+            ? []
+            : result.uris.map(uri => uriToNormalizedPath(uri, this.workspaceFolderUri))
+        ),
+        Effect.catchCause(() => Effect.succeed([]))
+      );
+    });
   }
 
   public async deleteFile(pathOrUri: string): Promise<void> {

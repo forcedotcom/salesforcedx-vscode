@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { normalizePath, type NormalizedPath } from '@salesforce/salesforcedx-lightning-lsp-common';
+import { normalizePath } from '@salesforce/salesforcedx-lightning-lsp-common';
+import { type WorkspaceFindFilesParams } from '@salesforce/salesforcedx-lightning-lsp-common/lspCustomRequests';
 import {
   buildSfdxContentMap,
   DIR_STAT,
@@ -18,20 +19,39 @@ import {
   sfdxFileSystemAccessor,
   UTILS_ROOT
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
-import * as Glob from 'effect/Glob';
 import { join, resolve } from 'node:path';
-import { type Connection } from 'vscode-languageserver';
+import {
+  ApplyWorkspaceEditRequest,
+  TextDocumentEdit,
+  type ApplyWorkspaceEditParams,
+  type Connection
+} from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import { LWCWorkspaceContext } from '../src/context/lwcContext';
 import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
 
 const contentMap = buildSfdxContentMap();
+const findFilesConnection = createMockWorkspaceFindFilesConnection(
+  SFDX_WORKSPACE_ROOT,
+  getSfdxWorkspaceRelativePaths()
+);
+const connection = {
+  sendRequest: (request: string | { method: string }, params: ApplyWorkspaceEditParams | WorkspaceFindFilesParams) => {
+    const method = typeof request === 'string' ? request : request.method;
+    if (method === ApplyWorkspaceEditRequest.method && 'edit' in params) {
+      params.edit.documentChanges?.filter(TextDocumentEdit.is).forEach(change => {
+        const key = sfdxFileSystemAccessor.uriToNormalizedPath(change.textDocument.uri);
+        contentMap.set(key, change.edits.map(edit => edit.newText).join(''));
+      });
+      return Promise.resolve({ applied: true });
+    }
+    return findFilesConnection.sendRequest(method, params as WorkspaceFindFilesParams);
+  }
+} as Connection;
 
 beforeAll(() => {
   sfdxFileSystemAccessor.setWorkspaceFolderUris([URI.file(SFDX_WORKSPACE_ROOT).toString()]);
-  sfdxFileSystemAccessor.setConnection(
-    createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, getSfdxWorkspaceRelativePaths()) as Connection
-  );
+  sfdxFileSystemAccessor.setConnection(connection);
 
   vi.spyOn(sfdxFileSystemAccessor, 'getFileStat').mockImplementation((uri: string) => {
     const key = normalizePath(uri);
@@ -45,34 +65,36 @@ beforeAll(() => {
   vi.spyOn(sfdxFileSystemAccessor, 'getFileContent').mockImplementation((uri: string) =>
     Promise.resolve(contentMap.get(normalizePath(uri)))
   );
-  vi.spyOn(sfdxFileSystemAccessor, 'updateFileContent').mockImplementation((uri: string, content: string) => {
-    contentMap.set(normalizePath(uri), content);
-    return Promise.resolve();
-  });
   vi.spyOn(sfdxFileSystemAccessor, 'deleteFile').mockImplementation((pathOrUri: string) => {
     contentMap.delete(normalizePath(pathOrUri));
     return Promise.resolve();
   });
-  vi.spyOn(sfdxFileSystemAccessor, 'findFilesWithGlobAsync').mockImplementation(
-    (pattern: string, basePath: NormalizedPath) => {
-      const base = normalizePath(basePath);
-      const prefix = `${base}/`;
-      const glob = Glob.make(pattern);
-      const results: NormalizedPath[] = [];
-      for (const key of contentMap.keys()) {
-        if (key.startsWith(prefix)) {
-          const relative = key.slice(prefix.length);
-          if (Glob.match(glob, relative)) {
-            results.push(key as NormalizedPath);
-          }
-        }
-      }
-      return Promise.resolve(results);
-    }
-  );
 });
 
 describe('LWCWorkspaceContext', () => {
+  it.each(['lwc', 'aura'] as const)('discovers the other namespace when the %s search fails', async namespace => {
+    const sendRequest = findFilesConnection.sendRequest;
+    const search = vi
+      .spyOn(findFilesConnection, 'sendRequest')
+      .mockImplementation((method, params) =>
+        params.pattern?.includes(namespace) ? Promise.resolve({ error: 'Search failed' }) : sendRequest(method, params)
+      );
+    try {
+      const context = new LWCWorkspaceContext(SFDX_WORKSPACE_ROOT, sfdxFileSystemAccessor);
+      context.initialize('SFDX');
+      const lwcFile = join(FORCE_APP_ROOT, 'lwc', 'hello_world', 'hello_world.js');
+      const auraDocument = await readAsTextDocument(
+        join(FORCE_APP_ROOT, 'aura', 'wireLdsCmp', 'wireLdsCmp.cmp'),
+        sfdxFileSystemAccessor
+      );
+
+      expect(await context.isFileInsideModulesRoots(lwcFile)).toBe(namespace !== 'lwc');
+      expect(await context.isAuraMarkup(auraDocument)).toBe(namespace !== 'aura');
+    } finally {
+      search.mockRestore();
+    }
+  });
+
   it('isLWCJavascript()', async () => {
     const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
     context.initialize('SFDX');
@@ -170,9 +192,7 @@ describe('LWCWorkspaceContext', () => {
   it('configureProjectForTs()', async () => {
     const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
     context.initialize('SFDX');
-    context.connection = {
-      sendRequest: vi.fn().mockResolvedValue({ applied: true })
-    } as unknown as Connection;
+    context.connection = connection;
     const baseTsconfigPathForceApp = resolve(join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json'));
     const tsconfigPathForceApp = resolve(join(FORCE_APP_ROOT, 'lwc', 'tsconfig.json'));
     const tsconfigPathUtils = resolve(join(UTILS_ROOT, 'lwc', 'tsconfig.json'));
@@ -236,9 +256,7 @@ describe('LWCWorkspaceContext', () => {
   it('configureProjectForTs() should not overwrite existing tsconfig.json', async () => {
     const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
     context.initialize('SFDX');
-    context.connection = {
-      sendRequest: vi.fn().mockResolvedValue({ applied: true })
-    } as unknown as Connection;
+    context.connection = connection;
     const tsconfigPathForceApp = resolve(join(FORCE_APP_ROOT, 'lwc', 'tsconfig.json'));
 
     // Create a custom tsconfig.json before running configureProjectForTs

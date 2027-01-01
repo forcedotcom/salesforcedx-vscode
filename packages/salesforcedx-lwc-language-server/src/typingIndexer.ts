@@ -11,7 +11,7 @@ import {
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as path from 'node:path';
-import { getSfdxPackageDirsPattern } from './baseIndexer';
+import { getSfdxPackageDirsPattern, getTypingsDir } from './baseIndexer';
 import { detectWorkspaceHelper } from './detectWorkspaceHelper';
 import { fromMeta, declarationsFromCustomLabels, getDeclaration } from './typing';
 
@@ -115,22 +115,14 @@ export const initializeTypings = async (
 ): Promise<TypingIndexerData | undefined> => {
   const projectType = await detectWorkspaceHelper(workspaceRoot, fileSystemAccessor);
 
-  let typingsBaseDir: NormalizedPath;
-  switch (projectType) {
-    case 'SFDX':
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '.sfdx', 'typings', 'lwc'));
-      break;
-    case 'CORE_PARTIAL':
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '..', '.vscode', 'typings', 'lwc'));
-      break;
-    case 'CORE_ALL':
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '.vscode', 'typings', 'lwc'));
-      break;
-    default:
-      return undefined;
-  }
-
-  const data: TypingIndexerData = { workspaceRoot, typingsBaseDir, projectType, fileSystemAccessor };
+  const typingsDir = getTypingsDir(projectType, workspaceRoot);
+  if (typingsDir === undefined) return undefined;
+  const data: TypingIndexerData = {
+    workspaceRoot,
+    typingsBaseDir: normalizePath(typingsDir),
+    projectType,
+    fileSystemAccessor
+  };
 
   if (projectType === 'SFDX') {
     await createNewMetaTypings(data);
