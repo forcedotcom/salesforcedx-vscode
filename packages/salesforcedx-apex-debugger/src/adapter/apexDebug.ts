@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -1280,7 +1280,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${error}`);
       }
     } catch (parseError) {
-      response.message = response.message ?? nls.localize('unexpected_error_help_text');
+      response.message ??= nls.localize('unexpected_error_help_text');
       this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${String(parseError)}`);
     }
   }

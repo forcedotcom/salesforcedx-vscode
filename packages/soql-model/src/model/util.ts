@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -56,7 +56,7 @@ const isUnmodeledSyntax = (model: Record<string, any>): boolean => 'unmodeledSyn
  * @param collector
  */
 const getUnmodeledSyntax = (model: Record<string, any>, collector?: UnmodeledSyntaxImpl[]): UnmodeledSyntaxImpl[] => {
-  collector = collector || [];
+  collector ||= [];
   if ('unmodeledSyntax' in model) {
     collector.push(model as UnmodeledSyntaxImpl);
     return collector;

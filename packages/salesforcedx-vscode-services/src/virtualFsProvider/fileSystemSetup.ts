@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -76,7 +76,7 @@ const waitForWorkspaceFolders = () =>
   );
 
 /** Sets up the virtual file system for the extension */
-export const fileSystemSetup = Effect.fn('fileSystemSetup')(function* () {
+const fileSystemSetup = Effect.fn('fileSystemSetup')(function* () {
   const registry = yield* MetadataRegistryService;
   const protectionReady = yield* Deferred.make<boolean>();
 

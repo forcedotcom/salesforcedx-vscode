@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
@@ -153,17 +153,52 @@ describe('DebugConfigurationProvider log-file prompt', () => {
     expect(resolved?.lineBreakpointInfo).toEqual([]);
   });
 
-  it('continues replay launch when no Apex source breakpoints require metadata', async () => {
+  it.each([Effect.succeed([]), Effect.die(new Error('Metadata unavailable'))])(
+    'continues replay launch with empty breakpoint metadata',
+    async metadata => {
+      ensure.mockReturnValue(metadata);
+      const resolved = await new DebugConfigurationProvider(extensionContext).resolveDebugConfiguration(undefined, {
+        name: 'Replay without breakpoint information',
+        type: 'apex-replay',
+        request: 'launch',
+        logFile: '/logs/selected.log'
+      });
+
+      expect(ensure).toHaveBeenCalledExactlyOnceWith([]);
+      expect(resolved).toMatchObject({ lineBreakpointInfo: [], logFileName: 'selected.log' });
+      expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  it('shows a single-line modal when a direct log path cannot be read', async () => {
+    readFile.mockReturnValue(Effect.fail(new Error('File unavailable')));
     const resolved = await new DebugConfigurationProvider(extensionContext).resolveDebugConfiguration(undefined, {
-      name: 'Replay without breakpoint information',
+      name: 'Replay unreadable log',
       type: 'apex-replay',
       request: 'launch',
       logFile: '/logs/selected.log'
     });
 
-    expect(ensure).toHaveBeenCalledOnce();
-    expect(ensure).toHaveBeenCalledWith([]);
-    expect(resolved).toMatchObject({ lineBreakpointInfo: [] });
+    expect(resolved).toBeUndefined();
+    expect(vscode.window.showErrorMessage).toHaveBeenCalledExactlyOnceWith(
+      'Failed to read log file: File unavailable',
+      {
+        modal: true
+      }
+    );
+  });
+
+  it('does not recover or show a modal for Effect interruption', async () => {
+    ensure.mockReturnValue(Effect.interrupt);
+    await expect(
+      new DebugConfigurationProvider(extensionContext).resolveDebugConfiguration(undefined, {
+        name: 'Replay interrupted during breakpoint metadata lookup',
+        type: 'apex-replay',
+        request: 'launch',
+        logFile: '/logs/selected.log'
+      })
+    ).rejects.toBeDefined();
+    expect(readFile).not.toHaveBeenCalled();
     expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
   });
 });

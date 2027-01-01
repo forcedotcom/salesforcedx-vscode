@@ -1,9 +1,10 @@
 /*
- * Copyright (c) 2026, salesforce.com, inc.
+ * Copyright (c) 2027, salesforce.com, inc.
  * All rights reserved.
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { kebabcaseToCamelcase } from '@lwc/template-compiler';
 import {
   type WorkspaceType,
   readJsonSync,
@@ -15,9 +16,9 @@ import {
   Logger,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
-import { snakeCase, camelCase } from 'change-case';
 import * as DateTime from 'effect/DateTime';
 import { isNotNull } from 'effect/Predicate';
+import * as String from 'effect/String';
 import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
 import { URI, Utils } from 'vscode-uri';
@@ -205,10 +206,10 @@ export default class ComponentIndexer {
       }
       const { delimiter, name } = matches.groups;
       if (delimiter === AURA_DELIMITER && !/[-_]+/.test(name)) {
-        return this.tags.get(name) ?? this.tags.get(snakeCase(name)) ?? null;
+        return this.tags.get(name) ?? this.tags.get(String.camelToSnake(name)) ?? null;
       }
       if (delimiter === LWC_DELIMITER) {
-        return this.tags.get(name) ?? this.tags.get(camelCase(name)) ?? null;
+        return this.tags.get(name) ?? this.tags.get(kebabcaseToCamelcase(`c-${name}`).slice(2)) ?? null;
       }
       return this.tags.get(query) ?? null;
     } catch {
@@ -269,8 +270,8 @@ export default class ComponentIndexer {
     if (fileExists) {
       try {
         const sfdxTsConfig: SfdxTsConfig = await readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor);
-        sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
-        sfdxTsConfig.compilerOptions.paths = sfdxTsConfig.compilerOptions.paths ?? {};
+        sfdxTsConfig.compilerOptions ??= { paths: {} };
+        sfdxTsConfig.compilerOptions.paths ??= {};
         // Update TypeScript path mappings to include component file paths.
         // This enables TypeScript to resolve LWC component imports (e.g., `c/myComponent`).
         // The loop mutates the config object by reference - changes are persisted when writeJsonSync is called.
@@ -315,7 +316,7 @@ export default class ComponentIndexer {
           const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
           // The assumption here is that sfdxTsConfig will not be modified by the user as
           // it is located in the .sfdx directory.
-          sfdxTsConfig.compilerOptions = sfdxTsConfig.compilerOptions ?? { paths: {} };
+          sfdxTsConfig.compilerOptions ??= { paths: {} };
           sfdxTsConfig.compilerOptions.paths = await this.getTsConfigPathMapping();
 
           // Update the actual tsconfig file
@@ -357,7 +358,7 @@ export default class ComponentIndexer {
           if (!isWindowsAbsolute && !componentFilePath.startsWith('/') && !componentFilePath.startsWith('//')) {
             componentFilePath = normalizePath(`/${componentFilePath}`);
           }
-          files[componentName] = files[componentName] ?? [];
+          files[componentName] ??= [];
           if (!files[componentName].includes(componentFilePath)) {
             files[componentName].push(componentFilePath);
           }
