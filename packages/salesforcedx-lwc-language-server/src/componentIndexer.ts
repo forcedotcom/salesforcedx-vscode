@@ -212,11 +212,14 @@ export default class ComponentIndexer {
       const content = yield* Effect.tryPromise(() => fs.getFileContent(indexPath));
       if (!content) return;
 
-      const index: TagAttrs[] = yield* Effect.try(() => JSON.parse(content));
-      yield* Effect.forEach(
-        index,
-        data => createTag(data).pipe(Effect.tap(tag => Effect.sync(() => tags.set(getTagName(tag), tag)))),
-        { discard: true }
+      yield* Effect.try((): TagAttrs[] => JSON.parse(content)).pipe(
+        Effect.flatMap(index =>
+          Effect.forEach(
+            index,
+            data => createTag(data).pipe(Effect.tap(tag => Effect.sync(() => tags.set(getTagName(tag), tag)))),
+            { discard: true }
+          )
+        )
       );
     }).pipe(
       Effect.catchCause(cause =>
