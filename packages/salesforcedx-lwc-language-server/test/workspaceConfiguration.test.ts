@@ -7,7 +7,7 @@
 
 import { normalizePath, type DirectoryEntry } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { DIR_STAT, FILE_STAT } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
-import { minimatch } from 'minimatch';
+import * as Glob from 'effect/Glob';
 import { join, resolve } from 'node:path';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
@@ -49,12 +49,14 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
       });
       return Promise.resolve([...entries.values()]);
     },
-    findFilesWithGlobAsync: (pattern: string, directory: string) =>
-      Promise.resolve(
+    findFilesWithGlobAsync: (pattern: string, directory: string) => {
+      const glob = Glob.make(pattern);
+      return Promise.resolve(
         entriesIn(directory)
-          .filter(file => minimatch(file, pattern))
+          .filter(file => Glob.match(glob, file))
           .map(file => normalizePath(join(directory, file)))
-      ),
+      );
+    },
     updateFileContent: (file: string, content: string) => {
       files.set(normalizePath(file), content);
       return Promise.resolve();

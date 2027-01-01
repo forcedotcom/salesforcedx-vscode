@@ -18,7 +18,7 @@ import {
   sfdxFileSystemAccessor,
   UTILS_ROOT
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
-import { minimatch } from 'minimatch';
+import * as Glob from 'effect/Glob';
 import { join, resolve } from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
@@ -57,11 +57,12 @@ beforeAll(() => {
     (pattern: string, basePath: NormalizedPath) => {
       const base = normalizePath(basePath);
       const prefix = `${base}/`;
+      const glob = Glob.make(pattern);
       const results: NormalizedPath[] = [];
       for (const key of contentMap.keys()) {
         if (key.startsWith(prefix)) {
           const relative = key.slice(prefix.length);
-          if (minimatch(relative, pattern)) {
+          if (Glob.match(glob, relative)) {
             results.push(key as NormalizedPath);
           }
         }

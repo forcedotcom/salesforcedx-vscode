@@ -13,7 +13,7 @@ import {
   SFDX_WORKSPACE_STRUCTURE,
   sfdxFileSystemAccessor
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
-import { Minimatch } from 'minimatch';
+import * as Glob from 'effect/Glob';
 import * as path from 'node:path';
 import { getSfdxPackageDirsPattern } from '../src/baseIndexer';
 import * as typingIndexerModule from '../src/typingIndexer';
@@ -67,11 +67,11 @@ describe('TypingIndexer', () => {
 
     vi.spyOn(sfdxFileSystemAccessor, 'findFilesWithGlobAsync').mockImplementation((pattern: string, folder: string) => {
       const basePath = normalizePath(folder);
-      const mm = new Minimatch(pattern, { dot: true });
+      const glob = Glob.make(pattern, { dot: true });
       const prefix = `${basePath}/`;
       const matching = [...contentMap.keys()].filter(absPath => {
         if (!absPath.startsWith(prefix)) return false;
-        return mm.match(absPath.slice(prefix.length));
+        return Glob.match(glob, absPath.slice(prefix.length));
       });
       return Promise.resolve(matching.map(normalizePath));
     });
