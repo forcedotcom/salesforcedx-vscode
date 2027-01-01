@@ -20,7 +20,7 @@ import {
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
-import { UnknownError } from 'effect/Cause';
+import { isUnknownError, UnknownError } from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import * as Match from 'effect/Match';
@@ -457,10 +457,14 @@ export class LWCWorkspaceContext {
         ? this.writeTsconfigJson()
         : Effect.fail(new UnknownError(new Error('LSP connection not set. Cannot create files.')))
     ).pipe(
-      Effect.tapError(error => Effect.sync(() => Logger.error('configureProjectForTs: Error occurred:', error.cause))),
+      Effect.tapError(error =>
+        Effect.sync(() =>
+          Logger.error('configureProjectForTs: Error occurred:', isUnknownError(error) ? error.cause : error)
+        )
+      ),
       Effect.result,
       Effect.runPromise,
-      promise => promise.then(Result.getOrThrowWith(error => error.cause))
+      promise => promise.then(Result.getOrThrowWith(error => (isUnknownError(error) ? error.cause : error)))
     );
   }
 
@@ -478,8 +482,7 @@ export class LWCWorkspaceContext {
       .pipe(
         Effect.tapError(error =>
           Effect.sync(() => Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error))
-        ),
-        Effect.mapError(error => new UnknownError(error))
+        )
       );
 
     const forceignore = path.join(this.workspaceRoots[0], '.forceignore');
@@ -496,20 +499,16 @@ export class LWCWorkspaceContext {
 
           // Check if tsconfig.json already exists to avoid overwriting user customizations
           if (!(yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(tsConfigPath)))) {
-            yield* this.fileSystemAccessor
-              .updateFileContentEffect(
-                tsConfigPath,
-                JSON.stringify(
-                  getModuleTsConfig(relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])),
-                  null,
-                  4
-                )
+            yield* this.fileSystemAccessor.updateFileContentEffect(
+              tsConfigPath,
+              JSON.stringify(
+                getModuleTsConfig(relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])),
+                null,
+                4
               )
-              .pipe(Effect.mapError(error => new UnknownError(error)));
+            );
           }
-          yield* updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor).pipe(
-            Effect.mapError(error => new UnknownError(error))
-          );
+          yield* updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
         }),
       { discard: true }
     );
