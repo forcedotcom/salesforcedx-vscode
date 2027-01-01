@@ -6,7 +6,6 @@
  */
 import {
   Logger,
-  toResolvedPath,
   getBasename,
   type AttributeInfo,
   LspFileSystemAccessor,
@@ -44,8 +43,7 @@ import {
   FileChangeType,
   type Position,
   type Range,
-  TextDocumentSyncKind,
-  type FileEvent
+  TextDocumentSyncKind
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI, Utils } from 'vscode-uri';
@@ -100,19 +98,13 @@ export const findDynamicContent = (text: string, offset: number): string | null 
   return null;
 };
 
-const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string): Promise<boolean> => {
-  const file = toResolvedPath(uri);
-  return await context.isFileInsideModulesRoots(file);
-};
-
 const containsDeletedLwcWatchedDirectory = async (
   context: LWCWorkspaceContext,
-  changes: FileEvent[]
+  deletedPaths: readonly NormalizedPath[]
 ): Promise<boolean> => {
-  for (const event of changes) {
-    const insideLwcWatchedDirectory = await isLWCWatchedDirectory(context, event.uri);
-    if (event.type === FileChangeType.Deleted && insideLwcWatchedDirectory) {
-      const { dir, name, ext } = parse(event.uri);
+  for (const path of deletedPaths) {
+    if (await context.isFileInsideModulesRoots(path)) {
+      const { dir, name, ext } = parse(path);
       const folder = basename(dir);
       const parentFolder = basename(dirname(dir));
       // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
@@ -444,17 +436,20 @@ export abstract class BaseServer {
         this.context.updateNamespaceRootTypeCache();
       }
 
-      const lwcRootCreated = changes.some(
-        event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
-      );
-      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, changes);
+      // Match the path format used by namespace discovery, including relative paths in web workspaces.
+      const createdPaths = changes
+        .filter(event => event.type === FileChangeType.Created)
+        .map(event => this.fileSystemAccessor.uriToNormalizedPath(event.uri));
+      const deletedPaths = changes
+        .filter(event => event.type === FileChangeType.Deleted)
+        .map(event => this.fileSystemAccessor.uriToNormalizedPath(event.uri));
+      const lwcRootCreated = createdPaths.some(path => basename(path) === 'lwc');
+      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, deletedPaths);
 
       const newBundleJsPaths: string[] = [];
       if (!lwcRootCreated && !lwcDeleted) {
-        for (const event of changes) {
-          const insideLwcWatchedDirectory = await isLWCWatchedDirectory(this.context, event.uri);
-          if (event.type === FileChangeType.Created && insideLwcWatchedDirectory) {
-            const filePath = toResolvedPath(event.uri);
+        for (const filePath of createdPaths) {
+          if (await this.context.isFileInsideModulesRoots(filePath)) {
             const { dir, name: fileName, ext } = parse(filePath);
             const folderName = basename(dir);
             const parentFolder = basename(dirname(dir));

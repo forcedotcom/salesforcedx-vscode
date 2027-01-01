@@ -9,7 +9,6 @@ import { getMessageFromError } from '@salesforce/effect-ext-utils';
 import { window, workspace } from 'vscode';
 import { LanguageClient, type LanguageClientOptions, RevealOutputChannelOn } from 'vscode-languageclient/browser';
 import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
-import type { URI } from 'vscode-uri';
 import { appendToChannel } from '../channel';
 import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
@@ -17,8 +16,7 @@ import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOpti
 export const createLanguageClient = (
   serverPath: string,
   initializationOptions: LwcInitializationOptions,
-  writeFile: WriteFile,
-  packageDirectoryUris?: URI[]
+  writeFile: WriteFile
 ): LanguageClient => {
   // Browser mode: use web worker
   // Create a web worker for the language server
@@ -65,7 +63,7 @@ export const createLanguageClient = (
   }
 
   const clientOptions: LanguageClientOptions = {
-    ...getBaseClientOptions(initializationOptions, packageDirectoryUris),
+    ...getBaseClientOptions(initializationOptions),
     documentSelector: buildDocumentSelector(Array.from(schemes)),
     outputChannel,
     revealOutputChannelOn: RevealOutputChannelOn.Error,

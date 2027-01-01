@@ -14,8 +14,7 @@ import { URI, Utils } from 'vscode-uri';
 export const createLanguageClient = async (
   extensionUri: URI,
   initializationOptions: LwcInitializationOptions,
-  writeFile: WriteFile,
-  packageDirectoryUris?: URI[]
+  writeFile: WriteFile
 ) => {
   const base = URI.from(extensionUri);
   // Esbuild replaces this constant to remove the other platform's client.
@@ -23,10 +22,10 @@ export const createLanguageClient = async (
   if (process.env.ESBUILD_PLATFORM === 'web') {
     const serverPath = Utils.joinPath(base, 'dist', 'web', 'lwcServer.js').toString();
     const { createLanguageClient: createWebLanguageClient } = await import('./web.js');
-    return createWebLanguageClient(serverPath, initializationOptions, writeFile, packageDirectoryUris);
+    return createWebLanguageClient(serverPath, initializationOptions, writeFile);
   } else {
     const serverPath = Utils.joinPath(base, 'dist', 'lwcServer.js').fsPath;
     const { createLanguageClient: createNodeLanguageClient } = await import('./node.js');
-    return createNodeLanguageClient(serverPath, initializationOptions, writeFile, packageDirectoryUris);
+    return createNodeLanguageClient(serverPath, initializationOptions, writeFile);
   }
 };
