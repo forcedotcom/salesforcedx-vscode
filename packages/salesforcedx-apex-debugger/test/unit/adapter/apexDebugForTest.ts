@@ -6,7 +6,6 @@
  */
 // This is only done in tests because we are mocking things
 
-import { type Connection } from '@salesforce/core';
 import { type Source } from '@vscode/debugadapter';
 import { type DebugProtocol } from '@vscode/debugprotocol';
 import {
@@ -27,9 +26,9 @@ export class ApexDebugForTest extends ApexDebug {
 
   constructor() {
     super();
-    this.mySessionService = new SessionService(this.requestConfig);
+    this.mySessionService = new SessionService();
     this.myStreamingService = new StreamingService();
-    this.myBreakpointService = new BreakpointService(this.requestConfig);
+    this.myBreakpointService = new BreakpointService();
   }
 
   public getBreakpointService(): BreakpointService {
@@ -73,10 +72,6 @@ export class ApexDebugForTest extends ApexDebug {
 
   public async launchRequest(response: DebugProtocol.LaunchResponse, args: LaunchRequestArguments): Promise<void> {
     return super.launchRequest(response, args);
-  }
-
-  public async getTargetOrgConnection(): Promise<Connection> {
-    return super.getTargetOrgConnection();
   }
 
   public async disconnectReq(
@@ -131,10 +126,6 @@ export class ApexDebugForTest extends ApexDebug {
 
   public async customRequest(command: string, response: DebugProtocol.Response, args: any): Promise<void> {
     return super.customRequest(command, response, args);
-  }
-
-  public setSalesforceProject(projectPath: string): void {
-    this.salesforceProject = projectPath;
   }
 
   public addRequestThread(requestId: string): void {

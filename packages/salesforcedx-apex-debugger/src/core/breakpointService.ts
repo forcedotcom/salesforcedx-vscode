@@ -5,22 +5,17 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { type SalesforceId } from '@salesforce/effect-schemas/branded';
+import { type Session } from '@salesforce/sf-core';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
 import { type ApexBreakpointLocation, type LineBreakpointsInTyperef } from '../breakpoints/lineBreakpoint';
-import { CommandOutput } from '../cli/commandOutput';
-import { SfCommandBuilder } from '../cli/sfCommandBuilder';
-import { getRequestEnvVars, type RequestConfig } from '../requestService/requestService';
-import { CliCommandExecutor } from './cliCommandExecutor';
-
-export const DEBUGGER_BREAKPOINT_ID_PREFIX = '07b';
+import { createExceptionBreakpoint, createLineBreakpoint, deleteBreakpoint } from './toolingBreakpoints';
 
 export class BreakpointService {
   private lineNumberMapping: Map<string, LineBreakpointsInTyperef[]> = new Map();
   private typerefMapping: Map<string, string> = new Map();
   private lineBreakpointCache: Map<string, ApexBreakpointLocation[]> = new Map();
-  private exceptionBreakpointCache: Map<string, string> = new Map();
-
-  constructor(private readonly requestConfig: Readonly<RequestConfig>) {}
+  private exceptionBreakpointCache: Map<string, SalesforceId> = new Map();
 
   public setValidLines(
     lineNumberMapping: Map<string, LineBreakpointsInTyperef[]>,
@@ -32,10 +27,6 @@ export class BreakpointService {
 
   public hasLineNumberMapping(): boolean {
     return this.lineNumberMapping && this.lineNumberMapping.size > 0;
-  }
-
-  public isApexDebuggerBreakpointId(id: string): boolean {
-    return id?.startsWith(DEBUGGER_BREAKPOINT_ID_PREFIX);
   }
 
   public getTyperefFor(uri: string, line: number): string | undefined {
@@ -61,7 +52,7 @@ export class BreakpointService {
     }
   }
 
-  public cacheLineBreakpoint(uriArg: string, lineArg: number, breakpointIdArg: string) {
+  public cacheLineBreakpoint(uriArg: string, lineArg: number, breakpointIdArg: SalesforceId) {
     if (!this.lineBreakpointCache.has(uriArg)) {
       this.lineBreakpointCache.set(uriArg, []);
     }
@@ -75,7 +66,7 @@ export class BreakpointService {
     return this.lineBreakpointCache;
   }
 
-  public getExceptionBreakpointCache(): Map<string, string> {
+  public getExceptionBreakpointCache(): Map<string, SalesforceId> {
     return this.exceptionBreakpointCache;
   }
 
@@ -90,71 +81,10 @@ export class BreakpointService {
     return lines;
   }
 
-  public async createLineBreakpoint(
-    projectPath: string,
-    sessionId: string,
-    typeref: string,
-    line: number
-  ): Promise<string | undefined> {
-    const execution = new CliCommandExecutor(
-      new SfCommandBuilder()
-        .withArg('data:create:record')
-        .withFlag('--sobject', 'ApexDebuggerBreakpoint')
-        .withFlag(
-          '--values',
-          `SessionId='${sessionId}' FileName='${typeref}' Line=${line} IsEnabled='true' Type='Line'`
-        )
-        .withArg('--use-tooling-api')
-        .withJson()
-        .build(),
-      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
-    ).execute();
-
-    const cmdOutput = new CommandOutput();
-    const result = await cmdOutput.getCmdResult(execution);
-    try {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const breakpointId = JSON.parse(result).result.id as string;
-      if (this.isApexDebuggerBreakpointId(breakpointId)) {
-        return breakpointId;
-      } else {
-        throw result;
-      }
-    } catch {
-      throw result;
-    }
-  }
-
-  public async deleteBreakpoint(projectPath: string, breakpointId: string): Promise<string | undefined> {
-    const execution = new CliCommandExecutor(
-      new SfCommandBuilder()
-        .withArg('data:delete:record')
-        .withFlag('--sobject', 'ApexDebuggerBreakpoint')
-        .withFlag('--record-id', breakpointId)
-        .withArg('--use-tooling-api')
-        .withJson()
-        .build(),
-      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
-    ).execute();
-    const cmdOutput = new CommandOutput();
-    const result = await cmdOutput.getCmdResult(execution);
-    try {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const deletedBreakpointId = JSON.parse(result).result.id as string;
-      if (this.isApexDebuggerBreakpointId(deletedBreakpointId)) {
-        return deletedBreakpointId;
-      } else {
-        throw result;
-      }
-    } catch {
-      throw result;
-    }
-  }
-
   public async reconcileLineBreakpoints(
-    projectPath: string,
+    session: Session,
     uri: string,
-    sessionId: string,
+    sessionId: SalesforceId,
     clientLines: number[]
   ): Promise<Set<number>> {
     const knownBreakpoints = this.lineBreakpointCache.get(uri);
@@ -163,10 +93,8 @@ export class BreakpointService {
         const knownBp = knownBreakpoints[knownBpIdx];
         if (!clientLines.includes(knownBp.line)) {
           try {
-            const breakpointId = await this.deleteBreakpoint(projectPath, knownBp.breakpointId);
-            if (breakpointId) {
-              knownBreakpoints.splice(knownBpIdx, 1);
-            }
+            await deleteBreakpoint(session, knownBp.breakpointId);
+            knownBreakpoints.splice(knownBpIdx, 1);
           } catch {}
         }
       }
@@ -176,10 +104,8 @@ export class BreakpointService {
         const typeref = this.getTyperefFor(uri, clientLine);
         if (typeref) {
           try {
-            const breakpointId = await this.createLineBreakpoint(projectPath, sessionId, typeref, clientLine);
-            if (breakpointId) {
-              this.cacheLineBreakpoint(uri, clientLine, breakpointId);
-            }
+            const breakpointId = await createLineBreakpoint(session, sessionId, typeref, clientLine);
+            this.cacheLineBreakpoint(uri, clientLine, breakpointId);
           } catch {}
         }
       }
@@ -187,51 +113,18 @@ export class BreakpointService {
     return this.getBreakpointsFor(uri);
   }
 
-  public async createExceptionBreakpoint(
-    projectPath: string,
-    sessionId: string,
-    typeref: string
-  ): Promise<string | undefined> {
-    const execution = new CliCommandExecutor(
-      new SfCommandBuilder()
-        .withArg('data:create:record')
-        .withFlag('--sobject', 'ApexDebuggerBreakpoint')
-        .withFlag('--values', `SessionId='${sessionId}' FileName='${typeref}' IsEnabled='true' Type='Exception'`)
-        .withArg('--use-tooling-api')
-        .withJson()
-        .build(),
-      { cwd: projectPath, env: getRequestEnvVars(this.requestConfig) }
-    ).execute();
-
-    const cmdOutput = new CommandOutput();
-    const result = await cmdOutput.getCmdResult(execution);
-    try {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const breakpointId = JSON.parse(result).result.id as string;
-      if (this.isApexDebuggerBreakpointId(breakpointId)) {
-        return breakpointId;
-      } else {
-        throw result;
-      }
-    } catch {
-      throw result;
-    }
-  }
-
   public async reconcileExceptionBreakpoints(
-    projectPath: string,
-    sessionId: string,
+    session: Session,
+    sessionId: SalesforceId,
     info: ExceptionBreakpointInfo
   ): Promise<void> {
     const knownBreakpointId = this.exceptionBreakpointCache.get(info.typeref);
     if (knownBreakpointId && info.breakMode === 'never') {
-      await this.deleteBreakpoint(projectPath, knownBreakpointId);
+      await deleteBreakpoint(session, knownBreakpointId);
       this.exceptionBreakpointCache.delete(info.typeref);
     } else if (!knownBreakpointId && info.breakMode === 'always') {
-      const createdBreakpointId = await this.createExceptionBreakpoint(projectPath, sessionId, info.typeref);
-      if (createdBreakpointId) {
-        this.exceptionBreakpointCache.set(info.typeref, createdBreakpointId);
-      }
+      const createdBreakpointId = await createExceptionBreakpoint(session, sessionId, info.typeref);
+      this.exceptionBreakpointCache.set(info.typeref, createdBreakpointId);
     }
   }
 }

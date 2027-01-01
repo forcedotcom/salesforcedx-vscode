@@ -6,6 +6,7 @@
  */
 
 import { buildAllServicesLayer as buildBaseServicesLayer, getServicesApi } from '@salesforce/effect-ext-utils';
+import { toolingSessionsLayer } from '@salesforce/salesforcedx-apex-debugger';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type { ExtensionContext } from 'vscode';
@@ -13,13 +14,14 @@ import type { ExtensionContext } from 'vscode';
 export const buildAllServicesLayer = (context: ExtensionContext, fallbackDisplayName: string) =>
   getServicesApi.pipe(
     Effect.map(api =>
-      Layer.merge(
+      Layer.mergeAll(
         buildBaseServicesLayer(context, fallbackDisplayName),
         api.v2.services.NotificationModeServiceLayer(
           'salesforcedx-vscode-apex-debugger',
           'sf-apex-debugger-notifications',
           'Salesforce: Apex Interactive Debugger Notifications'
-        )
+        ),
+        toolingSessionsLayer()
       )
     ),
     Layer.unwrap

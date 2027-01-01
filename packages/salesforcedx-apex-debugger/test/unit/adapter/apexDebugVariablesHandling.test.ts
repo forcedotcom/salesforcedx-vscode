@@ -530,7 +530,6 @@ describe('Debugger adapter variable handling - unit', () => {
 
     beforeEach(() => {
       adapter = new ApexDebugForTest();
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
     });
 
@@ -686,7 +685,6 @@ describe('Debugger adapter variable handling - unit', () => {
 
     beforeEach(() => {
       adapter = new ApexDebugForTest();
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
     });
 
@@ -814,7 +812,6 @@ describe('Debugger adapter variable handling - unit', () => {
 
     beforeEach(() => {
       adapter = new ApexDebugForTest();
-      adapter.setSalesforceProject('someProjectPath');
       adapter.addRequestThread('07cFAKE');
       resetIdleTimersSpy = vi.spyOn(ApexDebugForTest.prototype, 'resetIdleTimer');
     });

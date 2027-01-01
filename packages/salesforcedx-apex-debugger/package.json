@@ -14,17 +14,15 @@
   ],
   "dependencies": {
     "@effect/platform-node": "^4.2.1",
-    "@salesforce/core": "^9.4.1",
+    "@salesforce/effect-schemas": "^1.2.0",
     "@salesforce/salesforcedx-utils": "workspace:*",
+    "@salesforce/sf-core": "^0.6.1",
     "@salesforce/vscode-i18n": "workspace:*",
     "@vscode/debugadapter": "1.68.0",
     "@vscode/debugprotocol": "1.68.0",
     "async-lock": "1.4.1",
-    "cross-spawn": "7.1.2",
     "effect": "^4.2.2",
     "faye": "1.4.1",
-    "rxjs": "^7.8.2",
-    "tree-kill": "^1.1.0",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {

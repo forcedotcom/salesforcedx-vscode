@@ -6,9 +6,8 @@
  */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 
-import { type Connection, Org } from '@salesforce/core';
-import { ConfigAggregator } from '@salesforce/core/configAggregator';
-import { getErrorMessage, type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { resolveOrg, type Session, Sessions } from '@salesforce/sf-core';
 import {
   DebugSession,
   Event,
@@ -33,7 +32,10 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
-import { isNull } from 'effect/Predicate';
+import * as Option from 'effect/Option';
+import { isError, isNull, isTagged } from 'effect/Predicate';
+import * as Redacted from 'effect/Redacted';
+import * as Result from 'effect/Result';
 import * as os from 'node:os';
 import { URI, Utils } from 'vscode-uri';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
@@ -57,16 +59,15 @@ import {
   LIST_EXCEPTION_BREAKPOINTS_REQUEST,
   SALESFORCE_EXCEPTION_PREFIX,
   SEND_METRIC_EVENT,
-  SF_CONFIG_ISV_DEBUGGER_SID,
-  SF_CONFIG_ISV_DEBUGGER_URL,
   SHOW_MESSAGE_EVENT,
   TRIGGER_EXCEPTION_PREFIX
 } from '../constants';
 import { BreakpointService } from '../core/breakpointService';
+import { getIsvDebuggerCredentials } from '../core/debuggerConfig';
 import { SessionService } from '../core/sessionService';
 import { type DebuggerMessage, type StreamingClientInfo, StreamingClientInfoBuilder } from '../core/streamingClient';
 import { StreamingService } from '../core/streamingService';
-import { extractJsonObject } from '../extractJsonObject';
+import { makeToolingRuntime } from '../core/toolingRuntime';
 import { nls } from '../messages';
 import { createRequestConfig, executeRequest } from '../requestService/requestService';
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../vscodeDebuggerMessage';
@@ -102,6 +103,8 @@ export type LaunchRequestArguments = DebugProtocol.LaunchRequestArguments & {
 export type SetExceptionBreakpointsArguments = {
   exceptionInfo: ExceptionBreakpointInfo;
 };
+
+export const toCommaSeparatedString = (values?: string[]): string => Arr.dedupe(values ?? []).join(',');
 
 export class ApexDebugStackFrameInfo {
   public readonly requestId: string;
@@ -458,7 +461,6 @@ export class ApexDebug extends LoggingDebugSession {
   protected mySessionService!: SessionService;
   protected myBreakpointService!: BreakpointService;
   protected myStreamingService = StreamingService.getInstance();
-  protected salesforceProject!: string;
   protected requestThreads: Map<number, string>;
   protected threadId: number;
 
@@ -468,6 +470,8 @@ export class ApexDebug extends LoggingDebugSession {
 
   private static LINEBREAK = `${os.EOL}`;
   private initializedResponse?: DebugProtocol.InitializeResponse;
+  private toolingSession!: Session;
+  private toolingRuntime?: ReturnType<typeof makeToolingRuntime>;
 
   private trace: string[] | undefined;
   private traceAll = false;
@@ -567,7 +571,6 @@ export class ApexDebug extends LoggingDebugSession {
     this.initBreakpointSessionServices(args);
     this.setValidBreakpointLines(args);
     this.setupLogger(args);
-    this.salesforceProject = args.salesforceProject;
     this.log(TRACE_CATEGORY_LAUNCH, `launchRequest: salesforceProject=${args.salesforceProject}`);
     this.sendEvent(
       new Event(SEND_METRIC_EVENT, {
@@ -580,13 +583,12 @@ export class ApexDebug extends LoggingDebugSession {
       return this.sendResponse(response);
     }
     try {
-      if (args.connectType === CONNECT_TYPE_ISV_DEBUGGER) {
-        const configAggregator: ConfigAggregator = await ConfigAggregator.create({
-          projectPath: args.salesforceProject
-        });
-        const isvDebuggerSid = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_SID);
-        const isvDebuggerUrl = configAggregator.getPropertyValue<string>(SF_CONFIG_ISV_DEBUGGER_URL);
-        if (isvDebuggerSid === undefined || isvDebuggerUrl === undefined) {
+      const isv = args.connectType === CONNECT_TYPE_ISV_DEBUGGER;
+      const runtime = makeToolingRuntime(args.salesforceProject, this.requestConfig.proxyUrl);
+      this.toolingRuntime = runtime;
+      const credentials = isv ? await runtime.runPromise(getIsvDebuggerCredentials()) : Option.none();
+      if (isv) {
+        if (Option.isNone(credentials)) {
           response.message = nls.localize('invalid_isv_project_config');
           // telemetry for the case where the org-isv-debugger-sid and/or org-isv-debugger-url config variable is not set
           this.sendEvent(
@@ -597,22 +599,26 @@ export class ApexDebug extends LoggingDebugSession {
           );
           return this.sendResponse(response);
         }
-        this.requestConfig.instanceUrl = isvDebuggerUrl;
-        this.requestConfig.accessToken = isvDebuggerSid;
+        this.requestConfig.instanceUrl = credentials.value.instanceUrl;
+        this.requestConfig.accessToken = credentials.value.accessToken;
       } else {
-        try {
-          const conn = await this.getTargetOrgConnection();
-          if (!conn.instanceUrl || !conn.accessToken) {
-            response.message = nls.localize('could_not_get_instance_url_or_access_token_using_org');
-            this.errorToDebugConsole(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
-            return this.sendResponse(response);
-          }
-          this.requestConfig.instanceUrl = conn.instanceUrl;
-          this.requestConfig.accessToken = conn.accessToken;
-        } catch (error) {
-          response.message = getErrorMessage(error);
+        const session = await resolveOrg({ default: true }, args.salesforceProject).pipe(
+          Effect.flatMap(org => Sessions.use(sessions => sessions.session(org))),
+          Effect.mapError(error =>
+            isTagged(error, 'TargetOrgNotSet')
+              ? nls.localize('no_target_org_found')
+              : `${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`
+          ),
+          Effect.result,
+          runtime.runPromise
+        );
+        if (Result.isFailure(session)) {
+          response.message = session.failure;
           return this.sendResponse(response);
         }
+        this.toolingSession = session.success;
+        this.requestConfig.instanceUrl = this.toolingSession.instanceUrl.origin;
+        this.requestConfig.accessToken = Redacted.value(await runtime.runPromise(this.toolingSession.sessionId));
       }
 
       const isStreamingConnected = await this.connectStreaming(args.salesforceProject);
@@ -620,17 +626,22 @@ export class ApexDebug extends LoggingDebugSession {
         return this.sendResponse(response);
       }
 
+      if (Option.isSome(credentials)) {
+        const { instanceUrl, accessToken } = credentials.value;
+        this.toolingSession = await runtime.runPromise(
+          Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
+        );
+      }
       const sessionId = await this.mySessionService
-        .forProject(args.salesforceProject)
-        .withUserFilter(this.toCommaSeparatedString(args.userIdFilter))
+        .withUserFilter(toCommaSeparatedString(args.userIdFilter))
         .withEntryFilter(args.entryPointFilter)
-        .withRequestFilter(this.toCommaSeparatedString(args.requestTypeFilter))
-        .start();
+        .withRequestFilter(toCommaSeparatedString(args.requestTypeFilter))
+        .start(this.toolingSession);
       if (this.mySessionService.isConnected()) {
         response.success = true;
         this.printToDebugConsole(nls.localize('session_started_text', sessionId));
         // telemetry for the case where the ISV debugger started successfully
-        if (args.connectType === CONNECT_TYPE_ISV_DEBUGGER) {
+        if (isv) {
           this.sendEvent(
             new Event(SEND_METRIC_EVENT, {
               subject: nls.localize('isv_debugger_launched_successfully'),
@@ -653,7 +664,7 @@ export class ApexDebug extends LoggingDebugSession {
         this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${sessionId}`);
       }
     } catch (error) {
-      this.tryToParseSfError(response, error);
+      this.reportSessionError(response, error);
       // telemetry for expired session or invalid org-isv-debugger-sid (authentication error)
       if (error === undefined) {
         this.sendEvent(
@@ -681,34 +692,18 @@ export class ApexDebug extends LoggingDebugSession {
           })
         );
       }
+    } finally {
+      if (!response.success) {
+        await this.disposeToolingRuntime();
+      }
     }
     this.sendResponse(response);
   }
 
-  public async getTargetOrgConnection(): Promise<Connection> {
-    const configAggregator = await ConfigAggregator.create();
-    const targetOrg = configAggregator.getPropertyValue<string>('target-org');
-    if (!targetOrg) {
-      throw new Error(nls.localize('no_target_org_found'));
-    }
-    try {
-      const org = await Org.create({ aliasOrUsername: targetOrg });
-      if (!org) {
-        throw new Error(nls.localize('could_not_create_org_using_target_org'));
-      }
-      const conn = org.getConnection();
-      if (!conn) {
-        throw new Error(nls.localize('could_not_get_connection_using_org'));
-      }
-      if (!conn.instanceUrl || !conn.accessToken) {
-        throw new Error(nls.localize('could_not_get_instance_url_or_access_token_using_org'));
-      }
-      this.requestConfig.instanceUrl = conn.instanceUrl;
-      this.requestConfig.accessToken = conn.accessToken;
-      return conn;
-    } catch (error) {
-      throw new Error(`${nls.localize('could_not_create_org_using_target_org')}: ${String(error)}`);
-    }
+  private async disposeToolingRuntime(): Promise<void> {
+    const runtime = this.toolingRuntime;
+    this.toolingRuntime = undefined;
+    await runtime?.dispose();
   }
 
   private initBreakpointSessionServices(args: LaunchRequestArguments): void {
@@ -721,8 +716,8 @@ export class ApexDebug extends LoggingDebugSession {
     }
 
     // initialize services
-    this.mySessionService = new SessionService(this.requestConfig);
-    this.myBreakpointService = new BreakpointService(this.requestConfig);
+    this.mySessionService = new SessionService();
+    this.myBreakpointService = new BreakpointService();
   }
 
   private setValidBreakpointLines(args: LaunchRequestArguments): void {
@@ -770,17 +765,14 @@ export class ApexDebug extends LoggingDebugSession {
     try {
       response.success = false;
       this.myStreamingService.disconnect();
-      if (this.mySessionService.isConnected()) {
+      const sessionId = this.mySessionService.getSessionId();
+      if (sessionId) {
         try {
-          const terminatedSessionId = await this.mySessionService.stop();
-          if (!this.mySessionService.isConnected()) {
-            response.success = true;
-            this.printToDebugConsole(nls.localize('session_terminated_text', terminatedSessionId));
-          } else {
-            this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${terminatedSessionId}`);
-          }
+          const terminatedSessionId = await this.mySessionService.stop(this.toolingSession, sessionId);
+          response.success = true;
+          this.printToDebugConsole(nls.localize('session_terminated_text', terminatedSessionId));
         } catch (error) {
-          this.tryToParseSfError(response, error);
+          this.reportSessionError(response, error);
         }
       } else {
         response.success = true;
@@ -788,6 +780,7 @@ export class ApexDebug extends LoggingDebugSession {
       this.sendResponse(response);
     } finally {
       this.clearIdleTimers();
+      await this.disposeToolingRuntime();
     }
   }
 
@@ -803,13 +796,15 @@ export class ApexDebug extends LoggingDebugSession {
       try {
         verifiedBreakpoints = await this.lock.acquire(`breakpoint-${uri}`, async () => {
           this.log(TRACE_CATEGORY_BREAKPOINTS, `setBreakPointsRequest: uri=${uri}`);
-          const knownBps = await this.myBreakpointService.reconcileLineBreakpoints(
-            this.salesforceProject,
-            uri,
-            this.mySessionService.getSessionId(),
-            args.lines!.map(line => this.convertClientLineToDebugger(line))
-          );
-          return knownBps;
+          const sessionId = this.mySessionService.getSessionId();
+          return sessionId
+            ? this.myBreakpointService.reconcileLineBreakpoints(
+                this.toolingSession,
+                uri,
+                sessionId,
+                args.lines!.map(line => this.convertClientLineToDebugger(line))
+              )
+            : new Set<number>();
         });
       } catch {}
       verifiedBreakpoints.forEach(verifiedBreakpoint => {
@@ -995,13 +990,22 @@ export class ApexDebug extends LoggingDebugSession {
         const requestArgs: SetExceptionBreakpointsArguments = args;
         if (requestArgs?.exceptionInfo) {
           try {
-            await this.lock.acquire('exception-breakpoint', async () =>
-              this.myBreakpointService.reconcileExceptionBreakpoints(
-                this.salesforceProject,
-                this.mySessionService.getSessionId(),
+            const reconciled = await this.lock.acquire('exception-breakpoint', async () => {
+              const sessionId = this.mySessionService.getSessionId();
+              if (!sessionId) {
+                return false;
+              }
+              await this.myBreakpointService.reconcileExceptionBreakpoints(
+                this.toolingSession,
+                sessionId,
                 requestArgs.exceptionInfo
-              )
-            );
+              );
+              return true;
+            });
+            if (!reconciled) {
+              response.success = false;
+              break;
+            }
             if (requestArgs.exceptionInfo.breakMode === EXCEPTION_BREAKPOINT_BREAK_MODE_ALWAYS) {
               this.printToDebugConsole(
                 nls.localize('created_exception_breakpoint_text', requestArgs.exceptionInfo.label)
@@ -1260,28 +1264,21 @@ export class ApexDebug extends LoggingDebugSession {
     }
   }
 
-  public tryToParseSfError(response: DebugProtocol.Response, error?: any): void {
-    if (!error) {
+  public reportSessionError(response: DebugProtocol.Response, error: unknown): void {
+    response.success = false;
+    if (error === undefined) {
       return;
     }
-    try {
-      response.success = false;
-      const errorObj = extractJsonObject(error);
-      if (errorObj?.message) {
-        const errorMessage: string = errorObj.message;
-        response.message = errorMessage.includes('entity type cannot be inserted: Apex Debugger Session')
-          ? nls.localize('session_no_entity_access_text')
-          : errorMessage;
-        if (errorObj.action) {
-          this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${errorObj.action}`);
-        }
-      } else {
-        response.message = nls.localize('unexpected_error_help_text');
-        this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${error}`);
-      }
-    } catch (parseError) {
-      response.message ??= nls.localize('unexpected_error_help_text');
-      this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${String(parseError)}`);
+    if (!isError(error)) {
+      response.message = nls.localize('unexpected_error_help_text');
+      this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${String(error)}`);
+      return;
+    }
+    response.message = error.message.includes('entity type cannot be inserted: Apex Debugger Session')
+      ? nls.localize('session_no_entity_access_text')
+      : error.message;
+    if ('actions' in error && Array.isArray(error.actions) && error.actions.length > 0) {
+      this.errorToDebugConsole(`${nls.localize('command_error_help_text')}:${os.EOL}${error.actions.join(os.EOL)}`);
     }
   }
 
@@ -1489,7 +1486,7 @@ export class ApexDebug extends LoggingDebugSession {
       // if breakpointid is found in exception breakpoint cache
       // set the reason for stopped event to that reason
       if (message.sobject.BreakpointId) {
-        const cache: Map<string, string> = this.myBreakpointService.getExceptionBreakpointCache();
+        const cache = this.myBreakpointService.getExceptionBreakpointCache();
         cache.forEach((value, key) => {
           if (value === message.sobject.BreakpointId) {
             // typerefs for exceptions will change based on whether they are custom,
@@ -1533,13 +1530,6 @@ export class ApexDebug extends LoggingDebugSession {
         } satisfies VscodeDebuggerMessage)
       );
     }
-  }
-
-  public toCommaSeparatedString(arg?: string[]): string {
-    if (arg && arg.length > 0) {
-      return Arr.dedupe(arg).join(',');
-    }
-    return '';
   }
 }
 

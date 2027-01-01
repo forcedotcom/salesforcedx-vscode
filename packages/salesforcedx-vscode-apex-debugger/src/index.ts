@@ -36,7 +36,7 @@ import { isvDebugBootstrap } from './commands/isvdebugging/bootstrapCmd';
 import { getActiveApexExtension } from './context/apexExtension';
 import { nls } from './messages';
 import { buildAllServicesLayer, setAllServicesLayer } from './services/extensionProvider';
-import { getRuntime } from './services/runtime';
+import { disposeRuntime, getRuntime } from './services/runtime';
 
 const cachedExceptionBreakpoints: Map<string, ExceptionBreakpointItem> = new Map();
 
@@ -258,7 +258,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-apex-deb
   );
 });
 
-export const deactivate = async (): Promise<void> => getRuntime().runPromise(deactivateEffect());
+export const deactivate = async (): Promise<void> =>
+  getRuntime().runPromise(deactivateEffect()).finally(disposeRuntime);
 
 export const deactivateEffect = Effect.fn('deactivation:salesforcedx-vscode-apex-debugger')(function* () {
   yield* closeExtensionScope();
