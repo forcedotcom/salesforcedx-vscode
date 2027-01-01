@@ -35,23 +35,18 @@ import {
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI, Utils } from 'vscode-uri';
-import { BaseServer } from '../src/baseServer';
+import { LwcServer } from '../src/lwcServer';
 import { getTagName } from '../src/tag';
 
 const withServer = async (
   root: URI,
   files: Map<string, string>,
   packageDirectoryUris: readonly string[] | undefined,
-  verify: (server: BaseServer) => Promise<void> | void
+  verify: (server: LwcServer) => Promise<void> | void
 ) => {
   const toServer = new PassThrough();
   const toClient = new PassThrough();
-  class TestServer extends BaseServer {
-    protected createConnection() {
-      return createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient));
-    }
-  }
-  const server = new TestServer();
+  const server = new LwcServer(createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient)));
   const client = createProtocolConnection(new StreamMessageReader(toClient), new StreamMessageWriter(toServer));
   const ready = Promise.withResolvers<void>();
   client.onNotification(LWC_SERVER_READY_NOTIFICATION, () => ready.resolve());

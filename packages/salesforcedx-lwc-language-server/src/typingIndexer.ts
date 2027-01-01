@@ -10,6 +10,7 @@ import {
   normalizePath,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Match from 'effect/Match';
 import * as path from 'node:path';
 import { findFilesInPackageDirectories } from './packageDirectories';
 import { fromMeta, declarationsFromCustomLabels, getDeclaration } from './typing';
@@ -99,6 +100,15 @@ export const saveCustomLabelTypings = async (indexer: TypingIndexerData): Promis
   }
 };
 
+export const getTypingsDir = (type: WorkspaceType, workspaceRoot: NormalizedPath): string | undefined =>
+  Match.value(type).pipe(
+    Match.when('SFDX', () => path.join(workspaceRoot, '.sfdx', 'typings', 'lwc')),
+    Match.when('CORE_PARTIAL', () => path.join(workspaceRoot, '..', '.vscode', 'typings', 'lwc')),
+    Match.when('CORE_ALL', () => path.join(workspaceRoot, '.vscode', 'typings', 'lwc')),
+    Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => undefined),
+    Match.exhaustive
+  );
+
 /** Sets up the typings directory and runs the initial indexing pass for SFDX workspaces. */
 export const initializeTypings = async ({
   workspaceRoot,
@@ -106,25 +116,13 @@ export const initializeTypings = async ({
   projectType,
   packageDirectoryUris
 }: Omit<TypingIndexerData, 'typingsBaseDir'>): Promise<TypingIndexerData | undefined> => {
-  let typingsBaseDir: NormalizedPath;
-  switch (projectType) {
-    case 'SFDX':
-      if (!packageDirectoryUris) return undefined;
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '.sfdx', 'typings', 'lwc'));
-      break;
-    case 'CORE_PARTIAL':
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '..', '.vscode', 'typings', 'lwc'));
-      break;
-    case 'CORE_ALL':
-      typingsBaseDir = normalizePath(path.join(workspaceRoot, '.vscode', 'typings', 'lwc'));
-      break;
-    default:
-      return undefined;
-  }
+  if (projectType === 'SFDX' && !packageDirectoryUris) return undefined;
+  const typingsDir = getTypingsDir(projectType, workspaceRoot);
+  if (typingsDir === undefined) return undefined;
 
   const data: TypingIndexerData = {
     workspaceRoot,
-    typingsBaseDir,
+    typingsBaseDir: normalizePath(typingsDir),
     projectType,
     fileSystemAccessor,
     packageDirectoryUris

@@ -6,12 +6,13 @@
  */
 
 import type * as OtelTracer from '@effect/opentelemetry/OtelTracer';
+import { it } from '@effect/vitest';
 import { trace } from '@opentelemetry/api';
 import * as Effect from 'effect/Effect';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
+import { test, type MockInstance } from 'vitest';
 import type { ExtensionContext, OutputChannel } from 'vscode';
 import * as vscode from 'vscode';
-import type { MockInstance } from 'vitest';
 import { ChannelService, TargetOrgRef, type CliId, type OrgId } from '@salesforce/vscode-services/v2';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -62,11 +63,6 @@ const makeTelemetryRuntime = () =>
   );
 const telemetryRuntime = makeTelemetryRuntime();
 let publishedRuntime = telemetryRuntime;
-beforeEach(() => {
-  publishedRuntime = telemetryRuntime;
-});
-beforeAll(() => telemetryRuntime.runPromise(TargetOrgRef));
-afterAll(() => telemetryRuntime.dispose());
 vi.mock('../../../src/servicesRuntime', () => ({
   getServicesRuntime: () => Effect.succeed(publishedRuntime)
 }));
@@ -86,7 +82,7 @@ const baseIdentity = {
 };
 
 describe('resolveLegacyConnectionString', () => {
-  it('uses ec3632 key when no aiKey and no otelConnectionString', () => {
+  test('uses ec3632 key when no aiKey and no otelConnectionString', () => {
     expect(resolveLegacyConnectionString({})).toBe(LEGACY_DEFAULT_AI_CONNECTION_STRING);
     expect(resolveLegacyConnectionString(undefined)).toBe(LEGACY_DEFAULT_AI_CONNECTION_STRING);
     expect(LEGACY_DEFAULT_AI_CONNECTION_STRING).toBe(
@@ -94,31 +90,31 @@ describe('resolveLegacyConnectionString', () => {
     );
   });
 
-  it('uses caller aiKey when present', () => {
+  test('uses caller aiKey when present', () => {
     expect(resolveLegacyConnectionString({ aiKey: 'ec3632a4-df47-47a4-98dc-8134cacbaf7e' })).toBe(
       'InstrumentationKey=ec3632a4-df47-47a4-98dc-8134cacbaf7e'
     );
   });
 
-  it('prefers otelConnectionString over aiKey', () => {
+  test('prefers otelConnectionString over aiKey', () => {
     const full = 'InstrumentationKey=abc;IngestionEndpoint=https://east.in.applicationinsights.azure.com/';
     expect(resolveLegacyConnectionString({ otelConnectionString: full, aiKey: 'other' })).toBe(full);
   });
 });
 
 describe('legacySpanName', () => {
-  it('names spans extensionId/eventName', () => {
+  test('names spans extensionId/eventName', () => {
     expect(legacySpanName('my-ext', 'activationEvent')).toBe('my-ext/activationEvent');
   });
 });
 
 describe('buildLegacySpanAttributes', () => {
-  it('marks spans with the legacy telemetry source', () => {
+  test('marks spans with the legacy telemetry source', () => {
     const attributes = buildLegacySpanAttributes({ kind: 'event', name: 'e', identity: baseIdentity });
     expect(attributes[LEGACY_TELEMETRY_SOURCE_ATTR]).toBe(LEGACY_TELEMETRY_SOURCE_VALUE);
   });
 
-  it('commandExecution carries attribute command equal to properties.commandName', () => {
+  test('commandExecution carries attribute command equal to properties.commandName', () => {
     const attributes = buildLegacySpanAttributes({
       kind: 'event',
       name: 'commandExecution',
@@ -128,7 +124,7 @@ describe('buildLegacySpanAttributes', () => {
     expect(attributes.command).toBe('myCommand');
   });
 
-  it('carries org identity for span properties', () => {
+  test('carries org identity for span properties', () => {
     const attributes = buildLegacySpanAttributes({ kind: 'event', name: 'e', identity: baseIdentity });
     expect(attributes).toMatchObject({
       orgId: '00Dxx0000000000',
@@ -140,7 +136,7 @@ describe('buildLegacySpanAttributes', () => {
 });
 
 describe('setSpanCreationIdentity', () => {
-  it('stamps gov identity for GatedSpanExporter', () => {
+  test('stamps gov identity for GatedSpanExporter', () => {
     const span = {};
     setSpanCreationIdentity(span, { telemetryClassification: 'gov' });
     expect(getSpanCreationIdentity(span as never).telemetryClassification).toBe('gov');
@@ -172,41 +168,41 @@ describe('createLegacyTelemetrySpan', () => {
     vi.restoreAllMocks();
   });
 
-  it('stamps send-time identity on the current Effect span', async () => {
-    const { span, attributes } = captureOtelSpan();
-    await Effect.runPromise(
-      createLegacyTelemetrySpan(senderConfig, {
+  it.effect('stamps send-time identity on the current Effect span', ({ expect }) =>
+    Effect.gen(function* () {
+      const { span, attributes } = captureOtelSpan();
+      yield* createLegacyTelemetrySpan(senderConfig, {
         kind: 'event',
         name: 'commandExecution',
         properties: { extensionName: 'test-ext', commandName: 'myCommand' },
         identity: baseIdentity
-      })
-    );
+      });
 
-    expect(attributes.get('command')).toBe('myCommand');
-    expect(attributes.get(LEGACY_TELEMETRY_SOURCE_ATTR)).toBe(LEGACY_TELEMETRY_SOURCE_VALUE);
-    expect(attributes.get('common.extname')).toBe('test-ext');
-    expect(getSpanCreationIdentity(span as never).telemetryClassification).toBe('nonGov');
-  });
+      expect(attributes.get('command')).toBe('myCommand');
+      expect(attributes.get(LEGACY_TELEMETRY_SOURCE_ATTR)).toBe(LEGACY_TELEMETRY_SOURCE_VALUE);
+      expect(attributes.get('common.extname')).toBe('test-ext');
+      expect(getSpanCreationIdentity(span as never).telemetryClassification).toBe('nonGov');
+    })
+  );
 
-  it('keeps exception name and message on the error span without rejecting the sender', async () => {
-    const { attributes } = captureOtelSpan();
-    await Effect.runPromise(
-      createLegacyTelemetrySpan(senderConfig, {
+  it.effect('keeps exception name and message on the error span without rejecting the sender', ({ expect }) =>
+    Effect.gen(function* () {
+      const { attributes } = captureOtelSpan();
+      yield* createLegacyTelemetrySpan(senderConfig, {
         kind: 'exception',
         name: 'myError',
         message: 'boom',
         identity: baseIdentity
-      })
-    );
-    expect(attributes.get('exceptionName')).toBe('myError');
-    expect(attributes.get('exceptionMessage')).toBe('boom');
-  });
+      });
+      expect(attributes.get('exceptionName')).toBe('myError');
+      expect(attributes.get('exceptionMessage')).toBe('boom');
+    })
+  );
 
-  it('stamps the caller O11y config for the router when enabled', async () => {
-    const { attributes } = captureOtelSpan();
-    await Effect.runPromise(
-      createLegacyTelemetrySpan(
+  it.effect('stamps the caller O11y config for the router when enabled', ({ expect }) =>
+    Effect.gen(function* () {
+      const { attributes } = captureOtelSpan();
+      yield* createLegacyTelemetrySpan(
         {
           ...senderConfig,
           callerO11y: {
@@ -216,30 +212,37 @@ describe('createLegacyTelemetrySpan', () => {
           }
         },
         { kind: 'event', name: 'e', identity: baseIdentity }
-      )
-    );
-    expect(attributes.get(LEGACY_O11Y_ENABLED_ATTR)).toBe('true');
-    expect(attributes.get(LEGACY_O11Y_ENDPOINT_ATTR)).toBe('https://caller.test/metrics');
-    expect(attributes.get(LEGACY_PRODUCT_FEATURE_ID_ATTR)).toBe('aJC123');
-  });
+      );
+      expect(attributes.get(LEGACY_O11Y_ENABLED_ATTR)).toBe('true');
+      expect(attributes.get(LEGACY_O11Y_ENDPOINT_ATTR)).toBe('https://caller.test/metrics');
+      expect(attributes.get(LEGACY_PRODUCT_FEATURE_ID_ATTR)).toBe('aJC123');
+    })
+  );
 
-  it('stamps O11y disabled when the caller never opted in', async () => {
-    const { attributes } = captureOtelSpan();
-    await Effect.runPromise(
-      createLegacyTelemetrySpan(senderConfig, { kind: 'event', name: 'e', identity: baseIdentity })
-    );
-    expect(attributes.get(LEGACY_O11Y_ENABLED_ATTR)).toBe('false');
-    expect(attributes.get(LEGACY_O11Y_ENDPOINT_ATTR)).toBeUndefined();
-  });
+  it.effect('stamps O11y disabled when the caller never opted in', ({ expect }) =>
+    Effect.gen(function* () {
+      const { attributes } = captureOtelSpan();
+      yield* createLegacyTelemetrySpan(senderConfig, { kind: 'event', name: 'e', identity: baseIdentity });
+      expect(attributes.get(LEGACY_O11Y_ENABLED_ATTR)).toBe('false');
+      expect(attributes.get(LEGACY_O11Y_ENDPOINT_ATTR)).toBeUndefined();
+    })
+  );
 });
 
 describe('getLegacyTelemetrySender', () => {
+  beforeAll(() => telemetryRuntime.runPromise(TargetOrgRef));
+  afterAll(() => telemetryRuntime.dispose());
+
+  beforeEach(() => {
+    publishedRuntime = telemetryRuntime;
+  });
+
   afterEach(() => {
     restoreOtelSpan();
     vi.restoreAllMocks();
   });
 
-  it('snapshots DefaultOrgInfo before deferred send executes', async () => {
+  test('snapshots DefaultOrgInfo before deferred send executes', async () => {
     const context = {
       extension: { packageJSON: { name: 'test-ext', version: '1.0.0' } },
       extensionMode: 1
@@ -276,7 +279,7 @@ describe('getLegacyTelemetrySender', () => {
     }
   });
 
-  it('does not use the process-global OTel tracer API', async () => {
+  test('does not use the process-global OTel tracer API', async () => {
     const getTracer = vi.spyOn(trace, 'getTracer');
     const context = {
       extension: { packageJSON: { name: 'test-ext', version: '1.0.0' } },
@@ -290,7 +293,7 @@ describe('getLegacyTelemetrySender', () => {
     expect(warning).toHaveBeenCalledWith('test-ext: telemetry seed missing — degraded session');
   });
 
-  it('keeps deferred sends bound to their owner instead of running through a replacement runtime', async () => {
+  test('keeps deferred sends bound to their owner instead of running through a replacement runtime', async () => {
     const owner = makeTelemetryRuntime();
     await owner.runPromise(TargetOrgRef);
     publishedRuntime = owner;
@@ -307,7 +310,7 @@ describe('getLegacyTelemetrySender', () => {
     expect(attributes.size).toBe(0);
   });
 
-  it('writes the degraded-session warning through the actual owned channel without disposing it', async () => {
+  test('writes the degraded-session warning through the actual owned channel without disposing it', async () => {
     const output = {
       name: 'Services',
       append: vi.fn(),

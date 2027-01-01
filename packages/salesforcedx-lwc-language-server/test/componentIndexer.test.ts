@@ -13,6 +13,7 @@ import {
   SFDX_WORKSPACE_ROOT,
   sfdxFileSystemAccessor
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
+import * as Effect from 'effect/Effect';
 import * as path from 'node:path';
 import type { Connection } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
@@ -40,10 +41,11 @@ beforeAll(() => {
   vi.spyOn(sfdxFileSystemAccessor, 'getFileContent').mockImplementation((uri: string) =>
     Promise.resolve(contentMap.get(normalizePath(uri)))
   );
-  vi.spyOn(sfdxFileSystemAccessor, 'updateFileContent').mockImplementation((uri: string, content: string) => {
-    contentMap.set(normalizePath(uri), content);
-    return Promise.resolve();
-  });
+  vi.spyOn(sfdxFileSystemAccessor, 'updateFileContentEffect').mockImplementation((uri, content) =>
+    Effect.sync(() => {
+      contentMap.set(normalizePath(uri), content);
+    })
+  );
   vi.spyOn(sfdxFileSystemAccessor, 'deleteFile').mockImplementation((pathOrUri: string) => {
     contentMap.delete(normalizePath(pathOrUri));
     return Promise.resolve();
@@ -302,7 +304,7 @@ describe('ComponentIndexer', () => {
       it('it returns entries 0 entries when they match', async () => {
         const stats = createMockStats(new Date('2020-01-01'));
         const dirent = createMockDirent();
-        const tags: Tag[] = [await createTag({ file: '/foo', updatedAt: new Date('2020-01-01') })];
+        const tags: Tag[] = [await Effect.runPromise(createTag({ file: '/foo', updatedAt: new Date('2020-01-01') }))];
         const entries: Entry[] = [{ path: '/foo', stats, dirent, name: 'foo' }];
 
         expect(unIndexedFiles(entries, tags)).toHaveLength(0);
@@ -311,7 +313,7 @@ describe('ComponentIndexer', () => {
       it('it returns entries 1 entries when the entries date is different', async () => {
         const stats = createMockStats(new Date('2020-02-01'));
         const dirent = createMockDirent();
-        const tags: Tag[] = [await createTag({ file: '/foo', updatedAt: new Date('2020-01-01') })];
+        const tags: Tag[] = [await Effect.runPromise(createTag({ file: '/foo', updatedAt: new Date('2020-01-01') }))];
         const entries: Entry[] = [{ path: '/foo', stats, dirent, name: 'foo' }];
 
         expect(unIndexedFiles(entries, tags)).toHaveLength(1);

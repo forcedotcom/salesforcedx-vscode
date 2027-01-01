@@ -19,8 +19,10 @@ import {
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
+import { isUnknownError } from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
@@ -34,6 +36,7 @@ import { jsconfigCore } from '../resources/core/jsconfigCore';
 import { settingsCore } from '../resources/core/settingsCore';
 import { jsconfigSfdx } from '../resources/sfdx/jsconfigSfdx';
 import { baseTsConfigJson, getModuleTsConfig } from '../resources/sfdx/tsconfig';
+import { getTypingsDir } from '../typingIndexer';
 
 const AURA_EXTENSIONS = new Set(['.cmp', '.app', '.design', '.evt', '.intf', '.auradoc', '.tokens']);
 const IGNORED_STANDARD_WORKSPACE_DIRS = new Set(['node_modules', 'bin', 'target', 'jest-modules', 'repository', 'git']);
@@ -61,6 +64,7 @@ type WorkspaceContextFileSystem = Pick<
   | 'findFilesWithGlobAsync'
   | 'fileExists'
   | 'updateFileContent'
+  | 'updateFileContentEffect'
 >;
 
 const JSON_INDENT = 2;
@@ -109,15 +113,14 @@ const getCoreSettings = (workspaceRoots: string[]): Record<string, unknown> =>
     'perforce.port': 'ssl:host:port'
   });
 
-const updateForceIgnoreFile = async (
+const updateForceIgnoreFile = Effect.fnUntraced(function* (
   forceignorePath: string,
   addTsConfig: boolean,
   fileSystemAccessor: WorkspaceContextFileSystem
-): Promise<void> => {
-  const originalContent = await Effect.tryPromise(() => fileSystemAccessor.getFileContent(forceignorePath)).pipe(
+) {
+  const originalContent = yield* Effect.tryPromise(() => fileSystemAccessor.getFileContent(forceignorePath)).pipe(
     Effect.map(data => (data ? Buffer.from(data).toString('utf8') : '')),
-    Effect.catchCause(() => Effect.succeed('')),
-    Effect.runPromise
+    Effect.catchCause(() => Effect.succeed(''))
   );
   const patterns = ['**/jsconfig.json', '**/.eslintrc.json', ...(addTsConfig ? ['**/tsconfig.json', '**/*.ts'] : [])];
   // Append missing patterns without reformatting existing content, including blank lines.
@@ -131,8 +134,8 @@ const updateForceIgnoreFile = async (
     return;
   }
 
-  await fileSystemAccessor.updateFileContent(forceignorePath, forceignoreContent);
-};
+  yield* fileSystemAccessor.updateFileContentEffect(forceignorePath, forceignoreContent);
+});
 
 const getCoreModulesDirs = async (
   workspaceType: WorkspaceType,
@@ -142,26 +145,38 @@ const getCoreModulesDirs = async (
   // Normalize workspaceRoots at the start to ensure consistent path format
   // This ensures all path operations use normalized paths
   const normalizedWorkspaceRoots = workspaceRoots.map(normalizePath);
-  switch (workspaceType) {
-    case 'CORE_ALL': {
+  const filterDirectories = (directories: Iterable<NormalizedPath>) =>
+    Effect.filter(
+      directories,
+      directory =>
+        Effect.tryPromise(() => fileSystemAccessor.getFileStat(directory)).pipe(
+          Effect.map(stat => stat?.type === 'directory')
+        ),
+      { concurrency: 'unbounded' }
+    );
+  return Match.value(workspaceType).pipe(
+    Match.when('CORE_ALL', async () => {
       // For CORE_ALL, return the modules directories for each project subdirectory
       const projects = await fileSystemAccessor.getDirectoryListing(normalizedWorkspaceRoots[0]);
-      const candidates = projects
-        .filter(p => p.type === 'directory')
-        .map(p => normalizePath(path.join(normalizedWorkspaceRoots[0], p.name, 'modules')));
-
-      const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
-      return candidates.filter((_, i) => stats[i]?.type === 'directory');
-    }
-    case 'CORE_PARTIAL': {
-      // For CORE_PARTIAL, return the modules directory for each workspace root
-      const candidates = normalizedWorkspaceRoots.map(ws => normalizePath(path.join(ws, 'modules')));
-      const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
-      return candidates.filter((_, i) => stats[i]?.type === 'directory');
-    }
-    default:
-      return [];
-  }
+      return pipe(
+        projects,
+        Arr.filter(project => project.type === 'directory'),
+        Arr.map(project => normalizePath(path.join(normalizedWorkspaceRoots[0], project.name, 'modules'))),
+        filterDirectories,
+        Effect.runPromise
+      );
+    }),
+    Match.when('CORE_PARTIAL', () =>
+      pipe(
+        normalizedWorkspaceRoots,
+        Arr.map(root => normalizePath(path.join(root, 'modules'))),
+        filterDirectories,
+        Effect.runPromise
+      )
+    ),
+    Match.whenOr('SFDX', 'STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => []),
+    Match.exhaustive
+  );
 };
 
 /**
@@ -237,51 +252,43 @@ export class LWCWorkspaceContext {
    * @returns string list of all lwc and aura namespace roots
    */
   private async findNamespaceRootsUsingType(): Promise<{ lwc: string[]; aura: string[] }> {
-    const roots: { lwc: string[]; aura: string[] } = {
-      lwc: [],
-      aura: []
-    };
-    switch (this.type) {
-      case 'SFDX': {
+    // Document-open events can arrive before delayed initialization sets the workspace type.
+    return Match.value<WorkspaceType | undefined>(this.type).pipe(
+      Match.when('SFDX', async () => {
         const packageDirectoryUris = this.options?.packageDirectoryUris;
-        if (!packageDirectoryUris) return roots;
+        if (!packageDirectoryUris) return { lwc: [], aura: [] };
         const [lwcFiles, auraFiles] = await Promise.all([
           findFilesInPackageDirectories(this.fileSystemAccessor, packageDirectoryUris, '**/lwc/**'),
           findFilesInPackageDirectories(this.fileSystemAccessor, packageDirectoryUris, '**/aura/**')
         ]);
         return { lwc: namespaceDirs('lwc')(lwcFiles), aura: namespaceDirs('aura')(auraFiles) };
-      }
-      case 'CORE_ALL': {
+      }),
+      Match.when('CORE_ALL', async () => {
         // optimization: discover LWC roots under project/modules/ via findFilesWithGlobAsync
         const workspaceRoot = normalizePath(this.workspaceRoots[0]);
         const pathsUnderLwc = await this.fileSystemAccessor.findFilesWithGlobAsync(
           '*/modules/**/lwc/**',
           workspaceRoot
         );
-        roots.lwc.push(...namespaceDirs('lwc')(pathsUnderLwc));
-        return roots;
-      }
-      case 'CORE_PARTIAL': {
+        return { lwc: namespaceDirs('lwc')(pathsUnderLwc), aura: [] };
+      }),
+      Match.when('CORE_PARTIAL', async () => {
         // optimization: discover LWC roots under modules/ via findFilesWithGlobAsync
         const pathsUnderModulesLwc = await Promise.all(
           this.workspaceRoots.map(ws =>
             this.fileSystemAccessor.findFilesWithGlobAsync('modules/**/lwc/**', normalizePath(ws))
           )
         );
-        roots.lwc.push(...namespaceDirs('lwc')(pathsUnderModulesLwc.flat()));
-        return roots;
-      }
-      case 'STANDARD':
-      case 'STANDARD_LWC':
-      case 'MONOREPO':
-      case 'UNKNOWN': {
+        return { lwc: namespaceDirs('lwc')(pathsUnderModulesLwc.flat()), aura: [] };
+      }),
+      Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'UNKNOWN', async () => {
         const workspaceRoot = normalizePath(this.workspaceRoots[0]);
         const pathsUnderLwc = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', workspaceRoot);
-        roots.lwc.push(...namespaceDirs('lwc', IGNORED_STANDARD_WORKSPACE_DIRS)(pathsUnderLwc));
-        return roots;
-      }
-    }
-    return roots;
+        return { lwc: namespaceDirs('lwc', IGNORED_STANDARD_WORKSPACE_DIRS)(pathsUnderLwc), aura: [] };
+      }),
+      Match.whenOr('MONOREPO_LWC', undefined, () => ({ lwc: [], aura: [] })),
+      Match.exhaustive
+    );
   }
 
   public async isLWCTemplate(document: TextDocument): Promise<boolean> {
@@ -314,50 +321,63 @@ export class LWCWorkspaceContext {
   }
 
   public async configureProjectForTs(): Promise<void> {
-    try {
+    // TODO: This should be moved into configureProject after dev preview
+    await Effect.gen({ self: this }, function* () {
       if (!this.connection) {
-        throw new Error('LSP connection not set. Cannot create files.');
+        return yield* new ProjectConfigError({ message: 'LSP connection not set. Cannot create files.' });
       }
-      // TODO: This should be moved into configureProject after dev preview
-      await this.writeTsconfigJson();
-    } catch (error) {
-      Logger.error('configureProjectForTs: Error occurred:', error);
-      throw error;
-    }
+      yield* this.writeTsconfigJson();
+    }).pipe(
+      Effect.tapError(error =>
+        Effect.sync(() =>
+          Logger.error('configureProjectForTs: Error occurred:', isUnknownError(error) ? error.cause : error)
+        )
+      ),
+      Effect.result,
+      Effect.runPromise,
+      promise => promise.then(Result.getOrThrowWith(error => (isUnknownError(error) ? error.cause : error)))
+    );
   }
 
-  private async writeTsconfigJson(): Promise<void> {
+  private readonly writeTsconfigJson = Effect.fn('LWCWorkspaceContext.writeTsconfigJson')(function* (
+    this: LWCWorkspaceContext
+  ) {
     if (this.type !== 'SFDX' || !this.options?.packageDirectoryUris) {
       return;
     }
     // Write tsconfig.sfdx.json first
-    const baseTsConfigPath = path.join(this.workspaceRoots[0], '.sfdx', 'tsconfig.sfdx.json');
+    const baseTsConfigPath = yield* Effect.try(() => path.join(this.workspaceRoots[0], '.sfdx', 'tsconfig.sfdx.json'));
 
-    try {
-      const baseTsConfig = JSON.stringify(baseTsConfigJson, null, 4);
-      await this.fileSystemAccessor.updateFileContent(baseTsConfigPath, baseTsConfig);
-    } catch (error) {
-      Logger.error('writeTsconfigJson: Error reading/writing base tsconfig:', error);
-      throw error;
-    }
+    yield* this.fileSystemAccessor.updateFileContentEffect(baseTsConfigPath, JSON.stringify(baseTsConfigJson, null, 4));
 
     const forceignore = path.join(this.workspaceRoots[0], '.forceignore');
     // TODO: We should only be looking through modules that have TS files
-    const { lwc: modulesDirs } = await this.findNamespaceRootsUsingTypeCache();
+    const { lwc: modulesDirs } = yield* Effect.tryPromise(() => this.findNamespaceRootsUsingTypeCache());
 
-    // Write tsconfig.json in each module directory.
-    for (const modulesDir of modulesDirs) {
-      const tsConfigPath = path.join(modulesDir, 'tsconfig.json');
+    yield* Effect.forEach(
+      modulesDirs,
+      modulesDir =>
+        Effect.gen({ self: this }, function* () {
+          const tsConfigPath = path.join(modulesDir, 'tsconfig.json');
 
-      // Check if tsconfig.json already exists to avoid overwriting user customizations
-      if (!(await this.fileSystemAccessor.fileExists(tsConfigPath))) {
-        const relativeWorkspaceRoot = relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0]);
-        const tsConfigContent = JSON.stringify(getModuleTsConfig(relativeWorkspaceRoot), null, 4);
-        await this.fileSystemAccessor.updateFileContent(tsConfigPath, tsConfigContent);
-      }
-      await updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
+          // Check if tsconfig.json already exists to avoid overwriting user customizations
+          if (!(yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(tsConfigPath)))) {
+            yield* this.fileSystemAccessor.updateFileContentEffect(
+              tsConfigPath,
+              JSON.stringify(
+                getModuleTsConfig(relativePath(path.dirname(tsConfigPath), this.workspaceRoots[0])),
+                null,
+                4
+              )
+            );
+          }
+        }),
+      { discard: true }
+    );
+    if (modulesDirs.length > 0) {
+      yield* updateForceIgnoreFile(forceignore, true, this.fileSystemAccessor);
     }
-  }
+  });
 
   private async writeSettings(): Promise<void> {
     return Match.value(this.type).pipe(
@@ -471,9 +491,7 @@ export class LWCWorkspaceContext {
               return;
             }
 
-            return yield* Effect.tryPromise(() =>
-              fs.updateFileContent(jsconfigPath, JSON.stringify(mergedConfig, null, JSON_INDENT))
-            );
+            return yield* fs.updateFileContentEffect(jsconfigPath, JSON.stringify(mergedConfig, null, JSON_INDENT));
           }
           // Create new jsconfig from template
           if (!workspaceRoot) {
@@ -496,7 +514,7 @@ export class LWCWorkspaceContext {
             ...jsconfigSfdx,
             include: [...jsconfigSfdx.include, `${relativeRoot}/.sfdx/typings/lwc/**/*.d.ts`]
           };
-          yield* Effect.tryPromise(() => fs.updateFileContent(jsconfigPath, JSON.stringify(config, null, JSON_INDENT)));
+          yield* fs.updateFileContentEffect(jsconfigPath, JSON.stringify(config, null, JSON_INDENT));
         }).pipe(
           Effect.tapError(error =>
             Console.error(`writeSfdxJsconfig: Error reading/writing jsconfig: ${getMessageFromError(error)}`).pipe(
@@ -508,9 +526,9 @@ export class LWCWorkspaceContext {
       { discard: true }
     ).pipe(Effect.runPromise);
 
-    // Update forceignore
-    const forceignorePath = path.join(this.workspaceRoots[0], '.forceignore');
-    await updateForceIgnoreFile(forceignorePath, false, this.fileSystemAccessor);
+    await Effect.runPromise(
+      updateForceIgnoreFile(path.join(this.workspaceRoots[0], '.forceignore'), false, this.fileSystemAccessor)
+    );
   }
 
   private async writeCoreJsconfig(): Promise<void> {
@@ -518,52 +536,46 @@ export class LWCWorkspaceContext {
 
     return Effect.forEach(
       modulesDirs,
-      modulesDir => {
-        const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
+      modulesDir =>
+        Effect.gen({ self: this }, function* () {
+          const fileStat = yield* Effect.tryPromise(() =>
+            this.fileSystemAccessor.getFileStat(path.join(modulesDir, 'tsconfig.json'))
+          );
+          if (fileStat?.type === 'file' && fileStat.exists) return;
 
-        // Skip if tsconfig.json already exists
-        const tsconfigPath = path.join(modulesDir, 'tsconfig.json');
-        return Effect.tryPromise({
-          try: () => this.fileSystemAccessor.getFileStat(tsconfigPath),
-          catch: error => new ProjectConfigError({ message: getMessageFromError(error) })
+          const jsconfigPath = path.join(modulesDir, 'jsconfig.json');
+          const coreDir = this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
+          const config = {
+            ...jsconfigCore,
+            include: [...jsconfigCore.include, `${relativePath(modulesDir, coreDir)}/.vscode/typings/lwc/**/*.d.ts`]
+          };
+
+          const existingConfigContent = yield* Effect.tryPromise(() =>
+            this.fileSystemAccessor.getFileContent(jsconfigPath)
+          );
+          if (existingConfigContent) {
+            const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
+            if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) return;
+          }
+
+          yield* this.fileSystemAccessor.updateFileContentEffect(
+            jsconfigPath,
+            JSON.stringify(config, null, JSON_INDENT)
+          );
         }).pipe(
-          Effect.flatMap(fileStat => {
-            if (fileStat?.type === 'file' && fileStat.exists) return Effect.void;
-            return Effect.tryPromise({
-              try: async () => {
-                const coreDir =
-                  this.type === 'CORE_ALL' ? this.workspaceRoots[0] : path.dirname(this.workspaceRoots[0]);
-                const relativeCoreRoot = relativePath(modulesDir, coreDir);
-                const typingsInclude = `${relativeCoreRoot}/.vscode/typings/lwc/**/*.d.ts`;
-                const config = {
-                  ...jsconfigCore,
-                  include: [...jsconfigCore.include, typingsInclude]
-                };
-
-                const existingConfigContent = await this.fileSystemAccessor.getFileContent(jsconfigPath);
-                if (existingConfigContent) {
-                  const existingConfig = Result.try((): unknown => JSON.parse(existingConfigContent));
-                  if (Result.isSuccess(existingConfig) && areJsonValuesEqual(config, existingConfig.success)) {
-                    return;
-                  }
-                }
-
-                const jsconfigContent = JSON.stringify(config, null, JSON_INDENT);
-                await this.fileSystemAccessor.updateFileContent(jsconfigPath, jsconfigContent);
-              },
-              catch: error => new ProjectConfigError({ message: getMessageFromError(error) })
-            }).pipe(
-              Effect.tapError(error => Console.error('writeCoreJsconfig: Error reading/writing jsconfig:', error))
-            );
-          })
-        );
-      },
+          Effect.tapError(error =>
+            Console.error(
+              `writeCoreJsconfig: Error configuring ${modulesDir}:`,
+              isUnknownError(error) ? error.cause : error
+            )
+          )
+        ),
       { discard: true }
     ).pipe(Effect.runPromise);
   }
 
   private async writeTypings(): Promise<void> {
-    const typingsDir = getTypingsDir(this.type, this.workspaceRoots);
+    const typingsDir = getTypingsDir(this.type, this.workspaceRoots[0]);
     const sfdxTypingsDir = this.options?.sfdxTypingsDir;
     if (!typingsDir || !sfdxTypingsDir) {
       return;
@@ -572,29 +584,19 @@ export class LWCWorkspaceContext {
     return Effect.forEach(
       ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts'],
       name =>
-        Effect.tryPromise(async () => {
-          const sourceUri = `${base}/${name}`;
-          const destPath = path.join(typingsDir, name);
-          const content = await this.fileSystemAccessor.getFileContent(sourceUri);
-          if (content) {
-            await this.fileSystemAccessor.updateFileContent(destPath, content);
-          }
-        }).pipe(Effect.orElseSucceed(() => undefined)),
+        Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(`${base}/${name}`)).pipe(
+          Effect.flatMap(content =>
+            content
+              ? this.fileSystemAccessor.updateFileContentEffect(path.join(typingsDir, name), content)
+              : Effect.void
+          ),
+          Effect.orElseSucceed(() => undefined)
+        ),
       { discard: true }
     ).pipe(Effect.runPromise);
   }
 }
 
-const getTypingsDir = (type: WorkspaceType, workspaceRoots: string[]): string | undefined => {
-  switch (type) {
-    case 'SFDX':
-      return path.join(workspaceRoots[0], '.sfdx', 'typings', 'lwc');
-    case 'CORE_PARTIAL':
-      return path.join(workspaceRoots[0], '..', '.vscode', 'typings', 'lwc');
-    case 'CORE_ALL':
-      return path.join(workspaceRoots[0], '.vscode', 'typings', 'lwc');
-  }
-};
 const getCodeWorkspace = (workspaceRoots: string[]): Record<string, unknown> => ({
   folders: workspaceRoots.map(root => ({ path: root })),
   settings: {

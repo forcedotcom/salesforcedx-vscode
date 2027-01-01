@@ -24,6 +24,7 @@ vi.mock('../src/resources/transformed-lwc-standard.json', () => {
   return { default: content, ...content };
 });
 
+import * as Effect from 'effect/Effect';
 import type { MockInstance as VitestMockInstance } from 'vitest';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import {
@@ -58,13 +59,15 @@ import {
   type InitializeParams,
   type Location,
   type MarkupContent,
+  MessageType,
+  ShowMessageNotification,
   type TextDocumentPositionParams,
   TextDocumentSyncKind
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
-import { findDynamicContent, type BaseServer } from '../src/baseServer';
-import Server from '../src/lwcServerNode';
+import { findDynamicContent, type LwcServer } from '../src/lwcServer';
+import { createNodeServer } from '../src/lwcServerNode';
 import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 // File paths and URIs
@@ -123,7 +126,7 @@ const mockFindFilesConnection = createMockWorkspaceFindFilesConnection(
   getSfdxWorkspaceRelativePaths()
 );
 
-const server: BaseServer = new Server();
+const server: LwcServer = createNodeServer();
 server.fileSystemAccessor = sfdxFileSystemAccessor;
 
 const directoryExists = async (fileUri: string): Promise<boolean> => {
@@ -134,16 +137,16 @@ const directoryExists = async (fileUri: string): Promise<boolean> => {
 // Helper function to set up server for tests that need delayed initialization
 const setupServerForTest = async (
   documentsToOpen: TextDocument[] = [],
-  testServer: BaseServer = server
+  testServer: LwcServer = server
 ): Promise<void> => {
   // `onInitialize` schedules a delayed init via setTimeout(0). Tests drive delayed init
   // explicitly, so drain that scheduled callback with a temporary no-op to avoid races.
-  type PerformDelayedInit = () => Promise<void>;
+  type PerformDelayedInit = () => Effect.Effect<void>;
   const delayedInitMutable = testServer as unknown as { performDelayedInitialization: PerformDelayedInit };
   const originalPerformDelayedInitialization: PerformDelayedInit = delayedInitMutable.performDelayedInitialization.bind(
     testServer
   ) as PerformDelayedInit;
-  delayedInitMutable.performDelayedInitialization = async (): Promise<void> => {};
+  delayedInitMutable.performDelayedInitialization = () => Effect.void;
   await new Promise(resolve => setTimeout(resolve, 0));
   delayedInitMutable.performDelayedInitialization = originalPerformDelayedInitialization;
 
@@ -179,7 +182,7 @@ const setupServerForTest = async (
       mockFileContents.set(fullPath, content);
       mockFileStats.set(fullPath, fileStat);
     }
-    // So getModulesDirs() returns the 3 LWC dirs and configureProjectForTs writes tsconfig.json in each
+    // Namespace discovery finds the 3 LWC dirs and configureProjectForTs writes tsconfig.json in each.
     const lwcDirPaths = [
       path.join(workspaceRoot, 'force-app', 'main', 'default', 'lwc'),
       path.join(workspaceRoot, 'utils', 'meta', 'lwc'),
@@ -254,7 +257,7 @@ const setupServerForTest = async (
   }
 
   // Trigger delayed initialization immediately (bypass scheduleReinitialization delay)
-  await originalPerformDelayedInitialization();
+  await Effect.runPromise(originalPerformDelayedInitialization());
 
   // Verify delayed initialization completed
   expect((testServer as any).isDelayedInitializationComplete).toBe(true);
@@ -278,9 +281,9 @@ const deleteFromProvider = async (provider: LspFileSystemAccessor, filePath: str
 let mockTypeScriptSupportConfig = false;
 
 // Helper function to create a fresh server instance with TypeScript support enabled
-const createServerWithTsSupport = async (initializeParams: InitializeParams): Promise<Server> => {
+const createServerWithTsSupport = async (initializeParams: InitializeParams): Promise<LwcServer> => {
   mockTypeScriptSupportConfig = true;
-  const testServer = new Server();
+  const testServer = createNodeServer();
   testServer.onInitialize(initializeParams);
   // Populate fileSystemAccessor and trigger delayed initialization
   // This ensures context is initialized before onInitialized() is called
@@ -644,6 +647,35 @@ describe('lwcServerNode', () => {
         expect(location.range.start.character).toBe(4);
       });
 
+      it.each([
+        ['cannot compile', 'export default class {', true],
+        [
+          'no longer declares the member',
+          "import { LightningElement } from 'lwc';\nexport default class Todo extends LightningElement {}",
+          false
+        ]
+      ])('uses indexed metadata only if the open script %s', async (_scenario, source, expectIndexedLocation) => {
+        await server.onInitialize(initializeParams);
+        await server.componentIndexer.init();
+        const params = { textDocument: { uri }, position: { line: 19, character: 40 } };
+        const indexedLocations = await server.onDefinition(params);
+        expect(indexedLocations).toHaveLength(1);
+
+        const lookupOpenDocument = server.documents.get.bind(server.documents);
+        const lookup = vi
+          .spyOn(server.documents, 'get')
+          .mockImplementation(documentUri =>
+            documentUri === jsUri
+              ? TextDocument.create(jsUri, 'javascript', 2, source)
+              : lookupOpenDocument(documentUri)
+          );
+        try {
+          expect(await server.onDefinition(params)).toEqual(expectIndexedLocation ? indexedLocations : []);
+        } finally {
+          lookup.mockRestore();
+        }
+      });
+
       it('returns the Location of an (`@api`) classMember from the html attribute', async () => {
         const params: TextDocumentPositionParams = {
           textDocument: { uri },
@@ -689,7 +721,7 @@ describe('lwcServerNode', () => {
 
     describe('onInitialized()', () => {
       const baseTsconfigPath = path.join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json');
-      const getTsConfigPaths = async (serverInstance?: Server): Promise<string[]> => {
+      const getTsConfigPaths = async (serverInstance?: LwcServer): Promise<string[]> => {
         // Check the mock file system for tsconfig.json files in LWC directories
         // After delayed initialization, files are in fileSystemAccessor
         const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -773,7 +805,7 @@ describe('lwcServerNode', () => {
 
       it('initializes tsconfig when salesforcedx-vscode-lwc.preview.typeScriptSupport = true', async () => {
         // Create a new server instance to avoid state issues
-        const testServer = new Server();
+        const testServer = createNodeServer();
         // Set shared accessor before onInitialize so context uses it; setupServerForTest will attach the mock
         testServer.fileSystemAccessor = sfdxFileSystemAccessor;
         mockTypeScriptSupportConfig = true;
@@ -851,7 +883,7 @@ describe('lwcServerNode', () => {
       const baseTsconfigPath = path.join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json');
       const watchedFileDir = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'newlyAddedFile');
 
-      const getPathMappingKeys = async (serverInstance?: BaseServer): Promise<string[]> => {
+      const getPathMappingKeys = async (serverInstance?: LwcServer): Promise<string[]> => {
         try {
           // After delayed initialization, tsconfig is written to fileSystemAccessor
           const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -869,7 +901,7 @@ describe('lwcServerNode', () => {
         }
       };
 
-      const getTsConfigPaths = async (serverInstance?: Server): Promise<string[]> => {
+      const getTsConfigPaths = async (serverInstance?: LwcServer): Promise<string[]> => {
         // Check the mock file system for tsconfig.json files in LWC directories
         // After delayed initialization, files are in fileSystemAccessor
         const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -1134,7 +1166,7 @@ describe('lwcServerNode', () => {
     };
 
     it('refreshes the component index when an LWC root directory is created', async () => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       await setupServerForTest([], testServer);
@@ -1148,12 +1180,14 @@ describe('lwcServerNode', () => {
     });
 
     it('indexes a created JS bundle after namespace discovery cached no LWC roots', async () => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       await setupServerForTest([], testServer);
 
-      const discovery = vi.spyOn(testServer.fileSystemAccessor, 'findFilesWithGlobAsync').mockResolvedValue([]);
+      const discovery = vi
+        .spyOn(testServer.fileSystemAccessor, 'findFilesWithGlob')
+        .mockReturnValue(Effect.succeed([]));
       testServer.context.updateNamespaceRootTypeCache();
       expect(await testServer.context.isFileInsideModulesRoots(jsFilename)).toBe(false);
       discovery.mockRestore();
@@ -1166,8 +1200,31 @@ describe('lwcServerNode', () => {
       expect(testServer.componentIndexer.findTagByURI(jsUri)?.file).toBe(normalizePath(jsFilename));
     });
 
+    it('notifies about a path mapping failure and still refreshes the component index', async () => {
+      const testServer = createNodeServer();
+      testServer.fileSystemAccessor = sfdxFileSystemAccessor;
+      await testServer.onInitialize(initializeParams);
+      await setupServerForTest([], testServer);
+      vi.mocked(testServer.connection.sendNotification).mockResolvedValue(undefined);
+      vi.spyOn(testServer, 'isTsSupportEnabled').mockResolvedValueOnce(true);
+      vi.spyOn(testServer.componentIndexer, 'refreshSfdxTsConfigPath').mockReturnValueOnce(
+        Effect.tryPromise(() => Promise.reject(new Error('path mapping unavailable')))
+      );
+      testServer.componentIndexer.tags.clear();
+
+      await testServer.onDidChangeWatchedFiles({
+        changes: [{ uri: URI.file(path.dirname(path.dirname(jsFilename))).toString(), type: FileChangeType.Created }]
+      });
+
+      expect(testServer.connection.sendNotification).toHaveBeenCalledWith(ShowMessageNotification.type, {
+        type: MessageType.Error,
+        message: 'Error updating tsconfig.sfdx.json path mapping: path mapping unavailable'
+      });
+      expect(testServer.componentIndexer.findTagByURI(jsUri)?.file).toBe(normalizePath(jsFilename));
+    });
+
     it.each(['.html', '.js', '.ts'])('opening %s clears cached LWC namespace discovery', async extension => {
-      const testServer = new Server();
+      const testServer = createNodeServer();
       testServer.fileSystemAccessor = sfdxFileSystemAccessor;
       await testServer.onInitialize(initializeParams);
       const clearCache = vi.spyOn(testServer.context, 'clearNamespaceCache');

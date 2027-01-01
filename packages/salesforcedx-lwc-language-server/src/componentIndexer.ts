@@ -8,7 +8,6 @@ import { kebabcaseToCamelcase } from '@lwc/template-compiler';
 import {
   type WorkspaceType,
   readJsonSync,
-  writeJson,
   type SfdxTsConfig,
   type TsConfigPaths,
   type LspFileSystemAccessor,
@@ -16,9 +15,11 @@ import {
   Logger,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import { isNotNull } from 'effect/Predicate';
+import * as Result from 'effect/Result';
 import * as String from 'effect/String';
 import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
@@ -118,7 +119,7 @@ export default class ComponentIndexer {
   }
 
   public findTagByName(query: string): Tag | null {
-    try {
+    return Result.try(() => {
       const matches = componentPrefixRegex.exec(query);
       if (!matches?.groups) {
         return this.tags.get(query) ?? null;
@@ -131,9 +132,7 @@ export default class ComponentIndexer {
         return this.tags.get(name) ?? this.tags.get(kebabcaseToCamelcase(`c-${name}`).slice(2)) ?? null;
       }
       return this.tags.get(query) ?? null;
-    } catch {
-      return null;
-    }
+    }).pipe(Result.getOrElse(() => null));
   }
 
   public findTagByURI(uri: DocumentUri): Tag | null {
@@ -150,24 +149,35 @@ export default class ComponentIndexer {
   }
 
   private async loadTagsFromIndex(): Promise<void> {
-    try {
-      const indexPath: string = path.join(this.workspaceRoot, CUSTOM_COMPONENT_INDEX_FILE);
+    const fs = this.fileSystemAccessor;
+    const indexPath = path.join(this.workspaceRoot, CUSTOM_COMPONENT_INDEX_FILE);
+    const tags = this.tags;
+    await Effect.gen(function* () {
+      if (!(yield* Effect.tryPromise(() => fs.fileExists(indexPath)))) return;
+      const content = yield* Effect.tryPromise(() => fs.getFileContent(indexPath));
+      if (!content) return;
 
-      if (await this.fileSystemAccessor.fileExists(indexPath)) {
-        const content = await this.fileSystemAccessor.getFileContent(indexPath);
-        if (content) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          const index: TagAttrs[] = JSON.parse(content);
-          for (const data of index) {
-            const info = await createTag(data);
-            const tagName = getTagName(info);
-            this.tags.set(tagName, info);
-          }
-        }
-      }
-    } catch (err) {
-      Logger.error('[ComponentIndexer.loadTagsFromIndex] Error loading tags from index:', err);
-    }
+      yield* Effect.try((): TagAttrs[] => JSON.parse(content)).pipe(
+        Effect.flatMap(index =>
+          Effect.forEach(
+            index,
+            data => createTag(data).pipe(Effect.tap(tag => Effect.sync(() => tags.set(getTagName(tag), tag)))),
+            { discard: true }
+          )
+        )
+      );
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(
+            '[ComponentIndexer.loadTagsFromIndex] Error loading tags from index:',
+            Cause.isUnknownError(error) ? error.cause : error
+          );
+        })
+      ),
+      Effect.runPromise
+    );
   }
 
   public async persistCustomComponents(): Promise<void> {
@@ -181,34 +191,36 @@ export default class ComponentIndexer {
     );
   }
 
-  public async insertSfdxTsConfigPath(filePaths: string[]): Promise<void> {
+  public insertSfdxTsConfigPath(filePaths: string[]) {
     // LspFileSystemAccessor.normalizePath() handles all normalization (unixify + drive letter case)
     const sfdxTsConfigPath = path.join(this.workspaceRoot, '.sfdx', 'tsconfig.sfdx.json');
 
-    const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
-
-    if (fileExists) {
-      try {
-        const sfdxTsConfig: SfdxTsConfig = await readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor);
-        sfdxTsConfig.compilerOptions ??= { paths: {} };
-        sfdxTsConfig.compilerOptions.paths ??= {};
-        // Update TypeScript path mappings to include component file paths.
-        // This enables TypeScript to resolve LWC component imports (e.g., `c/myComponent`).
-        // The loop mutates the config object by reference - changes are persisted when writeJsonSync is called.
-        for (const filePath of filePaths) {
-          const { dir, name: fileName } = path.parse(filePath);
-          const componentName = `c/${fileName}`;
-          const componentFilePath = toTsConfigPath(dir, fileName);
-          const paths = (sfdxTsConfig.compilerOptions.paths[componentName] ??= []);
-          if (!paths.includes(componentFilePath)) {
-            paths.push(componentFilePath);
-          }
+    return Effect.gen({ self: this }, function* () {
+      const sfdxTsConfig: SfdxTsConfig = yield* Effect.tryPromise(() =>
+        readJsonSync(sfdxTsConfigPath, this.fileSystemAccessor)
+      );
+      const compilerOptions = (sfdxTsConfig.compilerOptions ??= { paths: {} });
+      const configPaths = (compilerOptions.paths ??= {});
+      // Update TypeScript path mappings to resolve LWC component imports (e.g., `c/myComponent`).
+      filePaths.forEach(filePath => {
+        const { dir, name: fileName } = path.parse(filePath);
+        const componentFilePath = toTsConfigPath(dir, fileName);
+        const paths = (configPaths[`c/${fileName}`] ??= []);
+        if (!paths.includes(componentFilePath)) {
+          paths.push(componentFilePath);
         }
-        await writeJson(sfdxTsConfigPath, sfdxTsConfig, this.fileSystemAccessor);
-      } catch (err) {
-        Logger.error(err);
-      }
-    }
+      });
+      yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 4));
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+        })
+      ),
+      Effect.when(Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxTsConfigPath))),
+      Effect.asVoid
+    );
   }
 
   // This is a temporary solution to enable automated LWC module resolution for TypeScript modules.
@@ -216,29 +228,35 @@ export default class ComponentIndexer {
   // TODO: Once the LWC custom module resolution plugin has been developed in the language server
   // this can be removed.
   public async updateSfdxTsConfigPath(_connection?: Connection): Promise<void> {
-    if (this.workspaceType === 'SFDX' && !this.attributes.packageDirectoryUris) return;
+    await this.refreshSfdxTsConfigPath().pipe(Effect.runPromise);
+  }
+
+  public refreshSfdxTsConfigPath() {
+    if (this.workspaceType === 'SFDX' && !this.attributes.packageDirectoryUris) return Effect.void;
     const sfdxTsConfigPath = path.join(this.workspaceRoot, '.sfdx', 'tsconfig.sfdx.json');
 
-    const fileExists = await this.fileSystemAccessor.fileExists(sfdxTsConfigPath);
+    return Effect.gen({ self: this }, function* () {
+      const content = yield* Effect.tryPromise(() => this.fileSystemAccessor.getFileContent(sfdxTsConfigPath));
+      if (content) {
+        const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
+        // The assumption here is that sfdxTsConfig will not be modified by the user as
+        // it is located in the .sfdx directory.
+        sfdxTsConfig.compilerOptions ??= { paths: {} };
+        sfdxTsConfig.compilerOptions.paths = yield* Effect.tryPromise(() => this.getTsConfigPathMapping());
 
-    if (fileExists) {
-      try {
-        const content = await this.fileSystemAccessor.getFileContent(sfdxTsConfigPath);
-        if (content) {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-          const sfdxTsConfig: SfdxTsConfig = JSON.parse(content);
-          // The assumption here is that sfdxTsConfig will not be modified by the user as
-          // it is located in the .sfdx directory.
-          sfdxTsConfig.compilerOptions ??= { paths: {} };
-          sfdxTsConfig.compilerOptions.paths = await this.getTsConfigPathMapping();
-
-          // Update the actual tsconfig file
-          await this.fileSystemAccessor.updateFileContent(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 2));
-        }
-      } catch (err) {
-        Logger.error(err);
+        // Update the actual tsconfig file
+        yield* this.fileSystemAccessor.updateFileContentEffect(sfdxTsConfigPath, JSON.stringify(sfdxTsConfig, null, 2));
       }
-    }
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          Logger.error(Cause.isUnknownError(error) ? error.cause : error);
+        })
+      ),
+      Effect.when(Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxTsConfigPath))),
+      Effect.asVoid
+    );
   }
 
   // visible for testing
@@ -246,7 +264,7 @@ export default class ComponentIndexer {
     const files: TsConfigPaths = {};
     if (this.workspaceType === 'SFDX') {
       const filePaths = await this.findSfdxFiles('**/lwc/**/*.{js,ts}');
-      for (const filePath of filePaths) {
+      filePaths.forEach(filePath => {
         const { dir, name: fileName } = path.parse(filePath);
         const folderName = path.basename(dir);
         if (folderName === fileName) {
@@ -257,7 +275,7 @@ export default class ComponentIndexer {
             files[componentName].push(componentFilePath);
           }
         }
-      }
+      });
     }
     return files;
   }
