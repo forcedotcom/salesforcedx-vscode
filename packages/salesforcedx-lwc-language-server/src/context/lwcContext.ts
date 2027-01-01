@@ -31,6 +31,7 @@ import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
+import { getTypingsDir } from '../baseIndexer';
 import { nls } from '../messages';
 import { jsconfigCore } from '../resources/core/jsconfigCore';
 import { settingsCore } from '../resources/core/settingsCore';
@@ -191,8 +192,8 @@ const getModulesDirs = async (
   // Normalize workspaceRoots at the start to ensure consistent path format
   // This ensures all path operations use normalized paths
   const normalizedWorkspaceRoots = workspaceRoots.map(normalizePath);
-  switch (workspaceType) {
-    case 'SFDX': {
+  return Match.value(workspaceType).pipe(
+    Match.when('SFDX', async () => {
       const config = await getSfdxProjectConfig();
       const { packageDirectories } = config;
       return Effect.forEach(packageDirectories, pkg => {
@@ -213,8 +214,8 @@ const getModulesDirs = async (
         ),
         Effect.runPromise
       );
-    }
-    case 'CORE_ALL': {
+    }),
+    Match.when('CORE_ALL', async () => {
       // For CORE_ALL, return the modules directories for each project subdirectory
       const projects = await fileSystemAccessor.getDirectoryListing(normalizedWorkspaceRoots[0]);
       const candidates = projects
@@ -223,16 +224,16 @@ const getModulesDirs = async (
 
       const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
       return candidates.filter((_, i) => stats[i]?.type === 'directory');
-    }
-    case 'CORE_PARTIAL': {
+    }),
+    Match.when('CORE_PARTIAL', async () => {
       // For CORE_PARTIAL, return the modules directory for each workspace root
       const candidates = normalizedWorkspaceRoots.map(ws => normalizePath(path.join(ws, 'modules')));
       const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
       return candidates.filter((_, i) => stats[i]?.type === 'directory');
-    }
-    default:
-      return [];
-  }
+    }),
+    Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => []),
+    Match.exhaustive
+  );
 };
 
 type LWCWorkspaceContextOptions = {
@@ -342,12 +343,9 @@ export class LWCWorkspaceContext {
    * @returns string list of all lwc and aura namespace roots
    */
   private async findNamespaceRootsUsingType(): Promise<{ lwc: string[]; aura: string[] }> {
-    const roots: { lwc: string[]; aura: string[] } = {
-      lwc: [],
-      aura: []
-    };
-    switch (this.type) {
-      case 'SFDX': {
+    // Document-open events can arrive before delayed initialization sets the workspace type.
+    return Match.value<WorkspaceType | undefined>(this.type).pipe(
+      Match.when('SFDX', async () => {
         // Discover lwc/aura roots within each registered package directory from sfdx-project.json.
         // Scoping the search per package prevents picking up unregistered folders that happen to
         // contain an lwc/ directory.
@@ -369,38 +367,33 @@ export class LWCWorkspaceContext {
           Effect.map(packages => ({ lwc: packages.flatMap(pkg => pkg.lwc), aura: packages.flatMap(pkg => pkg.aura) })),
           Effect.runPromise
         );
-      }
-      case 'CORE_ALL': {
+      }),
+      Match.when('CORE_ALL', async () => {
         // optimization: discover LWC roots under project/modules/ via findFilesWithGlobAsync
         const workspaceRoot = normalizePath(this.workspaceRoots[0]);
         const pathsUnderLwc = await this.fileSystemAccessor.findFilesWithGlobAsync(
           '*/modules/**/lwc/**',
           workspaceRoot
         );
-        roots.lwc.push(...namespaceDirs('lwc')(pathsUnderLwc));
-        return roots;
-      }
-      case 'CORE_PARTIAL': {
+        return { lwc: namespaceDirs('lwc')(pathsUnderLwc), aura: [] };
+      }),
+      Match.when('CORE_PARTIAL', async () => {
         // optimization: discover LWC roots under modules/ via findFilesWithGlobAsync
         const pathsUnderModulesLwc = await Promise.all(
           this.workspaceRoots.map(ws =>
             this.fileSystemAccessor.findFilesWithGlobAsync('modules/**/lwc/**', normalizePath(ws))
           )
         );
-        roots.lwc.push(...namespaceDirs('lwc')(pathsUnderModulesLwc.flat()));
-        return roots;
-      }
-      case 'STANDARD':
-      case 'STANDARD_LWC':
-      case 'MONOREPO':
-      case 'UNKNOWN': {
+        return { lwc: namespaceDirs('lwc')(pathsUnderModulesLwc.flat()), aura: [] };
+      }),
+      Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'UNKNOWN', async () => {
         const workspaceRoot = normalizePath(this.workspaceRoots[0]);
         const pathsUnderLwc = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', workspaceRoot);
-        roots.lwc.push(...namespaceDirs('lwc', IGNORED_STANDARD_WORKSPACE_DIRS)(pathsUnderLwc));
-        return roots;
-      }
-    }
-    return roots;
+        return { lwc: namespaceDirs('lwc', IGNORED_STANDARD_WORKSPACE_DIRS)(pathsUnderLwc), aura: [] };
+      }),
+      Match.whenOr('MONOREPO_LWC', undefined, () => ({ lwc: [], aura: [] })),
+      Match.exhaustive
+    );
   }
 
   public async isLWCTemplate(document: TextDocument): Promise<boolean> {
@@ -714,7 +707,7 @@ export class LWCWorkspaceContext {
   }
 
   private async writeTypings(): Promise<void> {
-    const typingsDir = getTypingsDir(this.type, this.workspaceRoots);
+    const typingsDir = getTypingsDir(this.type, this.workspaceRoots[0]);
     if (!typingsDir || !this.sfdxTypingsDir) {
       return;
     }
@@ -735,16 +728,6 @@ export class LWCWorkspaceContext {
   }
 }
 
-const getTypingsDir = (type: WorkspaceType, workspaceRoots: string[]): string | undefined => {
-  switch (type) {
-    case 'SFDX':
-      return path.join(workspaceRoots[0], '.sfdx', 'typings', 'lwc');
-    case 'CORE_PARTIAL':
-      return path.join(workspaceRoots[0], '..', '.vscode', 'typings', 'lwc');
-    case 'CORE_ALL':
-      return path.join(workspaceRoots[0], '.vscode', 'typings', 'lwc');
-  }
-};
 const getCodeWorkspace = (workspaceRoots: string[]): Record<string, unknown> => ({
   folders: workspaceRoots.map(root => ({ path: root })),
   settings: {

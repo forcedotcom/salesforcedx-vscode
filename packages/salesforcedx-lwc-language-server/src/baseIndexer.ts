@@ -6,11 +6,13 @@
  */
 import {
   type LspFileSystemAccessor,
+  type WorkspaceType,
   Logger,
   type NormalizedPath,
   normalizePath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Match from 'effect/Match';
 import * as path from 'node:path';
 
 /** Package directory configuration in sfdx-project.json */
@@ -78,3 +80,12 @@ export const getSfdxPackageDirsPattern = async (
 
   return paths.length === 1 ? paths[0] : `{${paths.join(',')}}`;
 };
+
+export const getTypingsDir = (type: WorkspaceType, workspaceRoot: string): string | undefined =>
+  Match.value(type).pipe(
+    Match.when('SFDX', () => path.join(workspaceRoot, '.sfdx', 'typings', 'lwc')),
+    Match.when('CORE_PARTIAL', () => path.join(workspaceRoot, '..', '.vscode', 'typings', 'lwc')),
+    Match.when('CORE_ALL', () => path.join(workspaceRoot, '.vscode', 'typings', 'lwc')),
+    Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => undefined),
+    Match.exhaustive
+  );
