@@ -1,12 +1,12 @@
 {
-  "$comment": "Effect LS diagnostics ratchet. scripts/effect-diagnostics.mjs fails the build on selected rules. enforcedRules is the default; rulesByProject limits enforcement for specific tsconfig paths. Do not pin gate-only rules in tsconfig.common.json (which also affects editor/tsc).",
+  "$comment": "Effect LS diagnostics ratchet. scripts/effect-diagnostics.mjs fails the build on selected rules. enforcedRules is the default; rulesByProject limits enforcement for specific tsconfig paths. CI enforces importFromBarrel only under package src/ directories. Do not pin gate-only rules in tsconfig.common.json (which also affects editor/tsc).",
   "allRulesPackages": ["salesforcedx-vscode-lightning", "salesforcedx-aura-language-server", "aura-typescript-plugin"],
   "allRulesProjects": [
     "packages/salesforcedx-lightning-lsp-common/tsconfig.protocol.json",
     "scripts/shared/tsconfig.json"
   ],
   "rulesByProject": {
-    "tsconfig.effect-barrel.json": ["importFromBarrel"]
+    "packages/salesforcedx-vscode-soql/tsconfig.lit.json": ["importFromBarrel"]
   },
   "enforcedRules": [
     "lazyPromiseInEffectSync",

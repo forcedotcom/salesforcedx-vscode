@@ -35,15 +35,15 @@ const enforceAllRules =
   (diagnosticsConfig.allRulesPackages?.includes(name) ?? false) ||
   (diagnosticsConfig.allRulesProjects?.includes(projectPath) ?? false);
 // Derive rule names from the installed plugin so upgrades cannot silently leave new rules disabled.
-const enforcedRules = enforceAllRules
+const configuredRules = enforceAllRules
   ? Object.keys(
       JSON.parse(fs.readFileSync(path.join(path.dirname(languageServicePackage), 'schema.json'), 'utf8')).definitions
         .effectLanguageServicePluginDiagnosticSeverityDefinition.properties
     )
   : (diagnosticsConfig.rulesByProject?.[projectPath] ?? diagnosticsConfig.enforcedRules);
-if (!Array.isArray(enforcedRules)) {
+if (!Array.isArray(configuredRules)) {
   console.error(
-    `config/effect-diagnostics.json: expected an array of rule names for ${projectPath} (got ${JSON.stringify(enforcedRules)})`
+    `config/effect-diagnostics.json: expected an array of rule names for ${projectPath} (got ${JSON.stringify(configuredRules)})`
   );
   process.exit(1);
 }
@@ -60,6 +60,11 @@ const projectPlugin = projectConfig?.options.plugins?.find(plugin => plugin.name
 
 // tsgo doesn't implement importFromBarrel. Its preferNamespaceImport also flags direct submodule imports.
 const barrelRule = 'importFromBarrel';
+const sourceDir = path.join(pkgDir, 'src') + path.sep;
+const isPackageSource = file =>
+  projectPath.startsWith('packages/') && path.resolve(repoRoot, file).startsWith(sourceDir);
+const hasPackageSource = projectConfig?.fileNames.some(isPackageSource);
+const enforcedRules = configuredRules.filter(rule => rule !== barrelRule || hasPackageSource);
 const checks = [
   {
     manifest: require.resolve('@effect/tsgo/package.json'),
@@ -111,7 +116,10 @@ const runDiagnostics = ({ manifest, bin, rules }) => {
   if (parsed !== undefined) {
     return {
       violations: (parsed.diagnostics ?? []).filter(
-        d => ruleSet.has(d.name) && !(d.name === 'extendsNativeError' && /\.d\.[cm]?ts$/.test(d.file))
+        d =>
+          ruleSet.has(d.name) &&
+          (d.name !== barrelRule || isPackageSource(d.file)) &&
+          !(d.name === 'extendsNativeError' && /\.d\.[cm]?ts$/.test(d.file))
       )
     };
   }

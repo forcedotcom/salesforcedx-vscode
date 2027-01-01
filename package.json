@@ -748,7 +748,6 @@
       "dependencies": [
         "check:effect-diagnostics:scripts",
         "check:effect-diagnostics:github-actions",
-        "check:effect-diagnostics:barrel",
         "./packages/eslint-local-rules:check:effect-diagnostics",
         "./packages/eslint-local-rules:test",
         "./packages/salesforcedx-utils:check:effect-diagnostics",
@@ -769,6 +768,7 @@
         "./packages/salesforcedx-vscode-lwc:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-lightning:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-soql:check:effect-diagnostics",
+        "./packages/opencode-decisions:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-visualforce:check:effect-diagnostics",
         "./packages/salesforcedx-visualforce-language-server:check:effect-diagnostics",
         "./packages/salesforcedx-vscode-services:check:effect-diagnostics",
@@ -816,9 +816,6 @@
         ".github/actions/validate-issue/src/**/*.ts"
       ],
       "output": []
-    },
-    "check:effect-diagnostics:barrel": {
-      "command": "node scripts/effect-diagnostics.mjs . tsconfig.effect-barrel.json"
     },
     "check:format:staged": {
       "command": "pretty-quick --staged"

@@ -348,9 +348,8 @@
         "src/resources/typings/*.d.ts",
         "../../scripts/vsceBundledExtension.mts",
         "../../scripts/shared/*.mts",
-        "../../scripts/aura/*.{mts,ts}",
-        "../../scripts/tsconfig.json",
-        "../../tsconfig.json",
+        "../../scripts/aura/productionAuraHost.mts",
+        "../../scripts/aura/processPolyfill.test.ts",
         "../../scripts/aura/tsconfig.json"
       ],
       "output": []

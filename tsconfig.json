@@ -5,6 +5,5 @@
     "target": "ES2024"
   },
   "files": [],
-  "include": [],
-  "references": [{ "path": "./tsconfig.effect-barrel.json" }]
+  "include": []
 }

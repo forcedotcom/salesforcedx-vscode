@@ -1,4 +1,4 @@
 {
-  "extends": ["../../../tsconfig.common.json", "../../../scripts/tsconfig.native.json"],
+  "extends": "../../../scripts/tsconfig.native.json",
   "include": ["**/*.mts"]
 }

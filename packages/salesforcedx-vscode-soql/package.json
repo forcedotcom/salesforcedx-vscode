@@ -519,7 +519,7 @@
       ]
     },
     "check:effect-diagnostics": {
-      "command": "node ../../scripts/effect-diagnostics.mjs .",
+      "command": "node ../../scripts/effect-diagnostics.mjs . && node ../../scripts/effect-diagnostics.mjs . tsconfig.lit.json",
       "dependencies": [
         "compile"
       ],
