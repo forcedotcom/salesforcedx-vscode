@@ -23,6 +23,7 @@ import * as Arr from 'effect/Array';
 import { isUnknownError } from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isError, isObject, isString, isUndefined } from 'effect/Predicate';
@@ -192,6 +193,15 @@ const getModulesDirs = async (
   // Normalize workspaceRoots at the start to ensure consistent path format
   // This ensures all path operations use normalized paths
   const normalizedWorkspaceRoots = workspaceRoots.map(normalizePath);
+  const filterDirectories = (directories: Iterable<NormalizedPath>) =>
+    Effect.filter(
+      directories,
+      directory =>
+        Effect.tryPromise(() => fileSystemAccessor.getFileStat(directory)).pipe(
+          Effect.map(stat => stat?.type === 'directory')
+        ),
+      { concurrency: 'unbounded' }
+    );
   return Match.value(workspaceType).pipe(
     Match.when('SFDX', async () => {
       const config = await getSfdxProjectConfig();
@@ -218,19 +228,22 @@ const getModulesDirs = async (
     Match.when('CORE_ALL', async () => {
       // For CORE_ALL, return the modules directories for each project subdirectory
       const projects = await fileSystemAccessor.getDirectoryListing(normalizedWorkspaceRoots[0]);
-      const candidates = projects
-        .filter(p => p.type === 'directory')
-        .map(p => normalizePath(path.join(normalizedWorkspaceRoots[0], p.name, 'modules')));
-
-      const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
-      return candidates.filter((_, i) => stats[i]?.type === 'directory');
+      return pipe(
+        projects,
+        Arr.filter(project => project.type === 'directory'),
+        Arr.map(project => normalizePath(path.join(normalizedWorkspaceRoots[0], project.name, 'modules'))),
+        filterDirectories,
+        Effect.runPromise
+      );
     }),
-    Match.when('CORE_PARTIAL', async () => {
-      // For CORE_PARTIAL, return the modules directory for each workspace root
-      const candidates = normalizedWorkspaceRoots.map(ws => normalizePath(path.join(ws, 'modules')));
-      const stats = await Promise.all(candidates.map(d => fileSystemAccessor.getFileStat(d)));
-      return candidates.filter((_, i) => stats[i]?.type === 'directory');
-    }),
+    Match.when('CORE_PARTIAL', () =>
+      pipe(
+        normalizedWorkspaceRoots,
+        Arr.map(root => normalizePath(path.join(root, 'modules'))),
+        filterDirectories,
+        Effect.runPromise
+      )
+    ),
     Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => []),
     Match.exhaustive
   );
