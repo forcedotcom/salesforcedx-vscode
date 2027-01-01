@@ -5,11 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { it } from '@effect/vitest';
 import { fs, resetFs, setFs } from '@salesforce/core/fs';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
-import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Scope from 'effect/Scope';
 import { createFsFromVolume, Volume } from 'memfs';
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers/promises';
@@ -23,6 +26,8 @@ const makeRequest = <T>(result: () => T, complete: () => void): IDBRequest<T> =>
     onerror: null as ((event: Event) => void) | null,
     onsuccess: null as ((event: Event) => void) | null
   };
+  // The fake IndexedDB request delivers its callbacks on a native timer, independently of TestClock.
+  // @effect-diagnostics-next-line globalTimers:off
   setTimeout(() => {
     request.result = result();
     request.onsuccess?.({ target: request } as unknown as Event);
@@ -78,13 +83,8 @@ const installIndexedDb = (holdOpen = false) => {
   }
 
   const open = vi.fn(() => new TestOpenRequest());
-  Object.defineProperties(globalThis, {
-    IDBOpenDBRequest: { configurable: true, value: TestOpenRequest },
-    indexedDB: {
-      configurable: true,
-      value: { open }
-    }
-  });
+  vi.stubGlobal('IDBOpenDBRequest', TestOpenRequest);
+  vi.stubGlobal('indexedDB', { open });
   return {
     db,
     open,
@@ -95,7 +95,6 @@ const installIndexedDb = (holdOpen = false) => {
 describe('IndexedDBStorageService', () => {
   beforeEach(() => {
     setFs(createFsFromVolume(new Volume()) as unknown as typeof fs);
-    installIndexedDb();
     vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
       get: () => undefined
     } as unknown as vscode.WorkspaceConfiguration);
@@ -103,68 +102,76 @@ describe('IndexedDBStorageService', () => {
 
   afterEach(() => {
     resetFs();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('round trips arbitrary binary file contents', async () => {
-    const path = '/binary/data.bin';
-    const bytes = Buffer.from([0, 255, 128, 1, 13, 10, 42, 0, 254]);
-    fs.mkdirSync('/binary', { recursive: true });
-    fs.writeFileSync(path, bytes);
+  it.effect('round trips arbitrary binary file contents', ({ expect }) =>
+    Effect.gen(function* () {
+      installIndexedDb();
+      const path = '/binary/data.bin';
+      const bytes = Buffer.from([0, 255, 128, 1, 13, 10, 42, 0, 254]);
+      fs.mkdirSync('/binary', { recursive: true });
+      fs.writeFileSync(path, bytes);
 
-    const restored = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const storage = yield* IndexedDBStorageService;
-          yield* storage.saveFile(path);
-          fs.unlinkSync(path);
-          yield* storage.loadFile(path);
-          return fs.readFileSync(path);
-        }).pipe(Effect.provide(IndexedDBStorageServiceLayer))
-      )
-    );
+      const storage = Context.get(yield* Layer.build(IndexedDBStorageServiceLayer), IndexedDBStorageService);
+      yield* storage.saveFile(path);
+      fs.unlinkSync(path);
+      yield* storage.loadFile(path);
+      expect([...fs.readFileSync(path)]).toEqual([...bytes]);
+    })
+  );
 
-    expect([...restored]).toEqual([...bytes]);
-  });
-
-  it('shares one database connection within the owner memo map and closes after the last owner', async () => {
-    const { db, open } = installIndexedDb();
-    const memoMap = Layer.makeMemoMapUnsafe();
-    const first = ManagedRuntime.make(IndexedDBStorageServiceLayer, { memoMap });
-    const second = ManagedRuntime.make(IndexedDBStorageServiceLayer, { memoMap });
-    try {
-      const a = await first.runPromise(IndexedDBStorageService);
-      const b = await second.runPromise(IndexedDBStorageService);
-      expect(a).toBe(b);
+  it.effect('shares one database connection within the owner memo map and closes after the last owner', ({ expect }) =>
+    Effect.gen(function* () {
+      const { db, open } = installIndexedDb();
+      const memoMap = yield* Layer.makeMemoMap;
+      const scope = yield* Effect.scope;
+      const firstScope = yield* Scope.fork(scope);
+      const secondScope = yield* Scope.fork(scope);
+      const first = Context.get(
+        yield* Layer.buildWithMemoMap(IndexedDBStorageServiceLayer, memoMap, firstScope),
+        IndexedDBStorageService
+      );
+      const second = Context.get(
+        yield* Layer.buildWithMemoMap(IndexedDBStorageServiceLayer, memoMap, secondScope),
+        IndexedDBStorageService
+      );
+      expect(first).toBe(second);
       expect(open).toHaveBeenCalledTimes(1);
-      await first.dispose();
+      yield* Scope.close(firstScope, Exit.void);
       expect(db.close).not.toHaveBeenCalled();
-      await second.dispose();
+      yield* Scope.close(secondScope, Exit.void);
       expect(db.close).toHaveBeenCalledTimes(1);
-    } finally {
-      await first.dispose();
-      await second.dispose();
-    }
-  });
+    })
+  );
 
-  it('joins an in-flight native open during startup cancellation, then closes the acquired connection', async () => {
-    const { db, open, completeOpen } = installIndexedDb(true);
-    const controller = new AbortController();
-    let returned = false;
-    const running = Effect.runPromiseExit(IndexedDBStorageService.pipe(Effect.provide(IndexedDBStorageServiceLayer)), {
-      signal: controller.signal
-    }).then(result => {
-      returned = true;
-      return result;
-    });
-    await setImmediate();
-    expect(open).toHaveBeenCalledTimes(1);
-    controller.abort();
-    await setImmediate();
-    expect(returned).toBe(false);
-    completeOpen();
-    const exit = await running;
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
-    expect(db.close).toHaveBeenCalledTimes(1);
-  });
+  it.effect(
+    'joins an in-flight native open during startup cancellation, then closes the acquired connection',
+    ({ expect }) =>
+      Effect.gen(function* () {
+        const { db, open, completeOpen } = installIndexedDb(true);
+        let returned = false;
+        const running = yield* Layer.build(IndexedDBStorageServiceLayer).pipe(
+          Effect.scoped,
+          Effect.onExit(() =>
+            Effect.sync(() => {
+              returned = true;
+            })
+          ),
+          Effect.forkScoped({ startImmediately: true })
+        );
+        yield* Effect.gen(function* () {
+          yield* Effect.promise(() => setImmediate());
+          expect(open).toHaveBeenCalledTimes(1);
+          yield* Fiber.interrupt(running).pipe(Effect.forkScoped({ startImmediately: true }));
+          yield* Effect.promise(() => setImmediate());
+          expect(returned).toBe(false);
+        }).pipe(Effect.ensuring(Effect.sync(completeOpen)));
+        const exit = yield* Fiber.await(running);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) expect(exit.cause.reasons.some(reason => reason._tag === 'Interrupt')).toBe(true);
+        expect(db.close).toHaveBeenCalledTimes(1);
+      })
+  );
 });
