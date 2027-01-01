@@ -19,6 +19,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { identity, pipe } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
+import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isError, isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
@@ -558,13 +559,14 @@ export class LwcServer {
       if (!cursorInfo) return [];
 
       const tag = cursorInfo.tag && this.componentIndexer ? this.componentIndexer.findTagByName(cursorInfo.tag) : null;
-      switch (cursorInfo.type) {
-        case 'tag':
+      return yield* Match.value(cursorInfo.type).pipe(
+        Match.withReturnType<Effect.Effect<Location[]>>(),
+        Match.when('tag', () => {
           if (!tag) {
             Logger.warn(`[onDefinition] Tag not found for name: ${cursorInfo.tag}`);
-            return [];
+            return Effect.succeed([]);
           }
-          return yield* getAllLocations(tag, this.fileSystemAccessor).pipe(
+          return getAllLocations(tag, this.fileSystemAccessor).pipe(
             Effect.catchCause(cause =>
               Effect.sync(() => {
                 const failure = Cause.squash(cause);
@@ -577,57 +579,60 @@ export class LwcServer {
               })
             )
           );
-
-        case 'attributeKey': {
-          const attr = tag ? getAttribute(tag, cursorInfo.name) : null;
-          if (attr?.location) return [attr.location];
-          Logger.warn(`[onDefinition] No location found for attribute: ${cursorInfo.name}`);
-          return [];
-        }
-
-        case 'dynamicContent':
-        case 'dynamicAttributeValue': {
-          const { uri } = params.textDocument;
-          if (cursorInfo.range) return [Location.create(uri, cursorInfo.range)];
-          return Result.try({
-            try: () => {
-              // Open documents can be newer than the component index, especially just after bundle creation.
-              const script =
-                this.documents.get(uri.replace(/\.html$/, '.js')) ?? this.documents.get(uri.replace(/\.html$/, '.ts'));
-              if (script) {
-                const metadata = Result.try(() => javascriptCompileDocument(script)).pipe(
-                  Result.getOrUndefined
-                )?.metadata;
-                if (metadata) {
-                  const memberLocation = metadata.classMembers?.find(member => member.name === cursorInfo.name)?.loc;
-                  return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+        }),
+        Match.when('attributeKey', () =>
+          Effect.sync(() => {
+            const attr = tag ? getAttribute(tag, cursorInfo.name) : null;
+            if (attr?.location) return [attr.location];
+            Logger.warn(`[onDefinition] No location found for attribute: ${cursorInfo.name}`);
+            return [];
+          })
+        ),
+        Match.whenOr('dynamicContent', 'dynamicAttributeValue', () =>
+          Effect.sync(() => {
+            const { uri } = params.textDocument;
+            if (cursorInfo.range) return [Location.create(uri, cursorInfo.range)];
+            return Result.try({
+              try: () => {
+                // Open documents can be newer than the component index, especially just after bundle creation.
+                const script =
+                  this.documents.get(uri.replace(/\.html$/, '.js')) ??
+                  this.documents.get(uri.replace(/\.html$/, '.ts'));
+                if (script) {
+                  const metadata = Result.try(() => javascriptCompileDocument(script)).pipe(
+                    Result.getOrUndefined
+                  )?.metadata;
+                  if (metadata) {
+                    const memberLocation = metadata.classMembers?.find(member => member.name === cursorInfo.name)?.loc;
+                    return memberLocation ? [Location.create(script.uri, toVSCodeRange(memberLocation))] : [];
+                  }
                 }
-              }
-              if (!this.componentIndexer) {
-                Logger.warn('[onDefinition] Component indexer not available');
+                if (!this.componentIndexer) {
+                  Logger.warn('[onDefinition] Component indexer not available');
+                  return [];
+                }
+                const component = this.componentIndexer.findTagByURI(uri);
+                if (!component) {
+                  Logger.warn(
+                    `[onDefinition] Component not found for URI: ${uri}. This may indicate the component indexer hasn't finished indexing yet.`
+                  );
+                  return [];
+                }
+                const location = getClassMemberLocation(component, cursorInfo.name, this.fileSystemAccessor);
+                return location ? [location] : [];
+              },
+              catch: identity
+            }).pipe(
+              Result.getOrElse(error => {
+                Logger.error(`[onDefinition] Error getting class member location: ${getErrorMessage(error)}`, error);
                 return [];
-              }
-              const component = this.componentIndexer.findTagByURI(uri);
-              if (!component) {
-                Logger.warn(
-                  `[onDefinition] Component not found for URI: ${uri}. This may indicate the component indexer hasn't finished indexing yet.`
-                );
-                return [];
-              }
-              const location = getClassMemberLocation(component, cursorInfo.name, this.fileSystemAccessor);
-              return location ? [location] : [];
-            },
-            catch: identity
-          }).pipe(
-            Result.getOrElse(error => {
-              Logger.error(`[onDefinition] Error getting class member location: ${getErrorMessage(error)}`, error);
-              return [];
-            })
-          );
-        }
-        default:
-          return [];
-      }
+              })
+            );
+          })
+        ),
+        Match.whenOr('attributeValue', 'content', () => Effect.succeed([])),
+        Match.exhaustive
+      );
     }).pipe(
       Effect.catchCause(cause =>
         Effect.sync(() => {
