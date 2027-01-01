@@ -23,9 +23,10 @@ import { join, resolve } from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import { LWCWorkspaceContext } from '../src/context/lwcContext';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 const contentMap = buildSfdxContentMap();
+const options = { packageDirectoryUris: sfdxPackageDirectoryUris };
 
 beforeAll(() => {
   sfdxFileSystemAccessor.setWorkspaceFolderUris([URI.file(SFDX_WORKSPACE_ROOT).toString()]);
@@ -53,27 +54,27 @@ beforeAll(() => {
     contentMap.delete(normalizePath(pathOrUri));
     return Promise.resolve();
   });
-  vi.spyOn(sfdxFileSystemAccessor, 'findFilesWithGlobAsync').mockImplementation(
-    (pattern: string, basePath: NormalizedPath) => {
-      const base = normalizePath(basePath);
-      const prefix = `${base}/`;
-      const results: NormalizedPath[] = [];
-      for (const key of contentMap.keys()) {
-        if (key.startsWith(prefix)) {
-          const relative = key.slice(prefix.length);
-          if (minimatch(relative, pattern)) {
-            results.push(key as NormalizedPath);
-          }
+  vi.spyOn(sfdxFileSystemAccessor, 'findFilesWithGlobAsync').mockImplementation((pattern, basePath) => {
+    const base = basePath.startsWith('file:')
+      ? sfdxFileSystemAccessor.uriToNormalizedPath(basePath)
+      : normalizePath(basePath);
+    const prefix = `${base}/`;
+    const results: NormalizedPath[] = [];
+    for (const key of contentMap.keys()) {
+      if (key.startsWith(prefix)) {
+        const relative = key.slice(prefix.length);
+        if (minimatch(relative, pattern)) {
+          results.push(key as NormalizedPath);
         }
       }
-      return Promise.resolve(results);
     }
-  );
+    return Promise.resolve(results);
+  });
 });
 
 describe('LWCWorkspaceContext', () => {
   it('isLWCJavascript()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     // lwc .js
@@ -110,7 +111,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('isInsideModulesRoots()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     let document = await readAsTextDocument(
@@ -130,7 +131,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('isLWCTemplate()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     // .js is not a template
@@ -167,7 +168,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('configureProjectForTs()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
     context.connection = {
       sendRequest: vi.fn().mockResolvedValue({ applied: true })
@@ -233,7 +234,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('configureProjectForTs() should not overwrite existing tsconfig.json', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
     context.connection = {
       sendRequest: vi.fn().mockResolvedValue({ applied: true })

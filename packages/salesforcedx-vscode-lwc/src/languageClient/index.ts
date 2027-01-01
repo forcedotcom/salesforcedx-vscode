@@ -6,14 +6,14 @@
  */
 
 import type { WriteFile } from './applyEditHandler';
-import type { LwcInitializationOptions } from './clientOptions.js';
+import type { LwcClientInitializationOptions } from './clientOptions.js';
 import { URI, Utils } from 'vscode-uri';
 
 // Conditionally export the appropriate language client based on platform.
 // Use dynamic imports to avoid bundling Node.js-specific code in web mode.
 export const createLanguageClient = async (
   extensionUri: URI,
-  initializationOptions: LwcInitializationOptions,
+  initializationOptions: LwcClientInitializationOptions,
   writeFile: WriteFile,
   packageDirectoryUris?: URI[]
 ) => {

@@ -9,20 +9,23 @@ import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import type * as Cause from 'effect/Cause';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import { parsePackageJson } from './utils';
 
 const SFDX_PROJECT = 'sfdx-project.json';
 
-export type WorkspaceType =
-  | 'STANDARD'
-  | 'STANDARD_LWC'
-  | 'MONOREPO'
-  | 'MONOREPO_LWC'
-  | 'SFDX'
-  | 'CORE_ALL'
-  | 'CORE_PARTIAL'
-  | 'UNKNOWN';
+export const WorkspaceType = Schema.Literals([
+  'STANDARD',
+  'STANDARD_LWC',
+  'MONOREPO',
+  'MONOREPO_LWC',
+  'SFDX',
+  'CORE_ALL',
+  'CORE_PARTIAL',
+  'UNKNOWN'
+]);
+export type WorkspaceType = typeof WorkspaceType.Type;
 
 // can be used by LSPFileAccessor or "normal" fs
 export type WorkspaceFileSystem = {

@@ -52,6 +52,7 @@ import {
   type CompletionParams,
   CompletionTriggerKind,
   type DidChangeWatchedFilesParams,
+  ErrorCodes,
   FileChangeType,
   type Hover,
   type InitializeParams,
@@ -64,7 +65,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { findDynamicContent, type BaseServer } from '../src/baseServer';
 import Server from '../src/lwcServerNode';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 // File paths and URIs
 const filename = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'todo', 'todo.html');
@@ -391,9 +392,22 @@ describe('lwcServerNode', () => {
         }
       ],
       initializationOptions: {
-        workspaceType: 'SFDX'
+        workspaceType: 'SFDX',
+        packageDirectoryUris: sfdxPackageDirectoryUris
       }
     };
+
+    it.each([{ packageDirectoryUris: 'memfs:/project/force-app' }, { packageDirectoryUris: [42] }])(
+      'rejects invalid package directory URIs: $packageDirectoryUris',
+      ({ packageDirectoryUris }) => {
+        const result = server.onInitialize({
+          ...initializeParams,
+          initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris }
+        });
+        expect(result).toMatchObject({ code: ErrorCodes.InvalidParams });
+        expect(result).toHaveProperty('message', expect.stringContaining('packageDirectoryUris'));
+      }
+    );
 
     describe('#onCompletion', () => {
       beforeEach(() => {
@@ -1116,7 +1130,7 @@ describe('lwcServerNode', () => {
       rootUri: '',
       capabilities: {},
       workspaceFolders: [{ uri: URI.file(SFDX_WORKSPACE_ROOT).toString(), name: SFDX_WORKSPACE_ROOT }],
-      initializationOptions: { workspaceType: 'SFDX' }
+      initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris: sfdxPackageDirectoryUris }
     };
 
     it('refreshes the component index when an LWC root directory is created', async () => {

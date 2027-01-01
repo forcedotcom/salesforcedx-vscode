@@ -8,15 +8,14 @@
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import {
   getExtension,
-  getSfdxProjectFile,
   Logger,
   type LspFileSystemAccessor,
+  type LwcInitializationOptions,
   memoize,
   normalizePath,
   type NormalizedPath,
   pathStartsWith,
   relativePath,
-  toResolvedPath,
   type WorkspaceType
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
@@ -30,6 +29,7 @@ import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { nls } from '../messages';
+import { findFilesInPackageDirectories } from '../packageDirectories';
 import { jsconfigCore } from '../resources/core/jsconfigCore';
 import { settingsCore } from '../resources/core/settingsCore';
 import { jsconfigSfdx } from '../resources/sfdx/jsconfigSfdx';
@@ -54,6 +54,7 @@ const namespaceDirs = (namespace: 'lwc' | 'aura', ignoredDirs?: ReadonlySet<stri
 type WorkspaceContextFileSystem = Pick<
   LspFileSystemAccessor,
   | 'setConnection'
+  | 'uriToNormalizedPath'
   | 'getFileContent'
   | 'getFileStat'
   | 'getDirectoryListing'
@@ -61,19 +62,6 @@ type WorkspaceContextFileSystem = Pick<
   | 'fileExists'
   | 'updateFileContent'
 >;
-
-type SfdxPackageDirectoryConfig = {
-  path: string;
-};
-
-type SfdxProjectConfig = {
-  packageDirectories: SfdxPackageDirectoryConfig[];
-};
-
-const isSfdxPackageDirectoryConfig = (value: unknown): value is SfdxPackageDirectoryConfig => {
-  if (!isObject(value)) return false;
-  return 'path' in value && isString(value.path);
-};
 
 const JSON_INDENT = 2;
 
@@ -101,42 +89,9 @@ const areJsonValuesEqual = (a: unknown, b: unknown): boolean => {
   }).pipe(Result.getOrElse(() => false));
 };
 
-/** Default config when sfdx-project.json is missing or unreadable (e.g. workspace/readFile not yet handled by client). */
-const DEFAULT_SFDX_PROJECT_CONFIG: SfdxProjectConfig = {
-  packageDirectories: []
-};
-
 class ProjectConfigError extends Schema.TaggedError<ProjectConfigError>()('ProjectConfigError', {
   message: Schema.String
 }) {}
-
-const readSfdxProjectConfig = async (
-  root: string,
-  fileSystemAccessor: WorkspaceContextFileSystem
-): Promise<SfdxProjectConfig> => {
-  const configPath = getSfdxProjectFile(root);
-  const configText = await fileSystemAccessor.getFileContent(configPath);
-
-  if (!configText) {
-    return DEFAULT_SFDX_PROJECT_CONFIG;
-  }
-
-  return Effect.try({ try: (): unknown => JSON.parse(configText), catch: getMessageFromError }).pipe(
-    Effect.filterOrFail(isObject, () => nls.localize('invalid_config_format_message')),
-    Effect.map(config => ({
-      packageDirectories: Array.isArray(config.packageDirectories)
-        ? config.packageDirectories.filter(isSfdxPackageDirectoryConfig)
-        : []
-    })),
-    Effect.mapError(
-      message =>
-        new ProjectConfigError({
-          message: nls.localize('sfdx_project_file_invalid_message', configPath, message)
-        })
-    ),
-    Effect.runPromise
-  );
-};
 
 const getCoreSettings = (workspaceRoots: string[]): Record<string, unknown> =>
   // Merge template settings with provided settings
@@ -179,38 +134,15 @@ const updateForceIgnoreFile = async (
   await fileSystemAccessor.updateFileContent(forceignorePath, forceignoreContent);
 };
 
-const getModulesDirs = async (
+const getCoreModulesDirs = async (
   workspaceType: WorkspaceType,
   workspaceRoots: NormalizedPath[],
-  fileSystemAccessor: WorkspaceContextFileSystem,
-  getSfdxProjectConfig: () => Promise<SfdxProjectConfig>
+  fileSystemAccessor: WorkspaceContextFileSystem
 ): Promise<NormalizedPath[]> => {
   // Normalize workspaceRoots at the start to ensure consistent path format
   // This ensures all path operations use normalized paths
   const normalizedWorkspaceRoots = workspaceRoots.map(normalizePath);
   switch (workspaceType) {
-    case 'SFDX': {
-      const config = await getSfdxProjectConfig();
-      const { packageDirectories } = config;
-      return Effect.forEach(packageDirectories, pkg => {
-        const pkgRoot = normalizePath(path.join(normalizedWorkspaceRoots[0], pkg.path));
-
-        // Discover lwc directories under the package root dynamically via glob rather than
-        // hardcoding a specific layout (e.g. main/default/lwc).
-        return Effect.tryPromise(() => fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot));
-      }).pipe(
-        // NormalizedPath uses forward slashes; extract the deepest .../lwc segment.
-        Effect.map(results =>
-          Arr.dedupe(
-            results.flat().flatMap(filePath => {
-              const dir = filePath.match(/^(.*\/lwc)\//)?.[1];
-              return dir ? [dir] : [];
-            })
-          ).map(normalizePath)
-        ),
-        Effect.runPromise
-      );
-    }
     case 'CORE_ALL': {
       // For CORE_ALL, return the modules directories for each project subdirectory
       const projects = await fileSystemAccessor.getDirectoryListing(normalizedWorkspaceRoots[0]);
@@ -232,17 +164,6 @@ const getModulesDirs = async (
   }
 };
 
-type LWCWorkspaceContextOptions = {
-  /**
-   * URI of the extension's typings resource directory (e.g.
-   * `vscode.Uri.joinPath(context.extensionUri, 'resources', 'sfdx', 'typings').toString()`).
-   * When set, writeTypings() reads the bundled declarations from this URI via LSP
-   * and copies them into the workspace's .sfdx/typings/lwc/ directory.
-   * Works in both desktop (file://) and web (vscode-extension://) VS Code.
-   */
-  sfdxTypingsDir?: string;
-};
-
 /**
  * Discovers LWC and Aura namespace roots and configures the LWC workspace.
  */
@@ -251,8 +172,6 @@ export class LWCWorkspaceContext {
   public readonly workspaceRoots: NormalizedPath[];
 
   private findNamespaceRootsUsingTypeCache: () => Promise<{ lwc: string[]; aura: string[] }>;
-  private readonly initSfdxProjectConfigCache: () => Promise<SfdxProjectConfig>;
-  private readonly sfdxTypingsDir?: string;
   private _connection?: Connection;
 
   /** The LSP connection. Setting this also propagates to the fileSystemAccessor. */
@@ -270,31 +189,17 @@ export class LWCWorkspaceContext {
     workspaceRoots: NormalizedPath[] | NormalizedPath,
     private readonly fileSystemAccessor: WorkspaceContextFileSystem,
     connection?: Connection,
-    options?: LWCWorkspaceContextOptions
+    private readonly options?: Pick<LwcInitializationOptions, 'sfdxTypingsDir' | 'packageDirectoryUris'>
   ) {
     this.workspaceRoots = Arr.ensure(workspaceRoots);
 
     this.findNamespaceRootsUsingTypeCache = memoize(() => this.findNamespaceRootsUsingType());
-    this.initSfdxProjectConfigCache = memoize(() =>
-      readSfdxProjectConfig(this.workspaceRoots[0], this.fileSystemAccessor)
-    );
     this.connection = connection;
-    this.sfdxTypingsDir = options?.sfdxTypingsDir;
   }
 
-  /**
-   * Initialize the workspace context asynchronously
-   * If loading SFDX config fails (e.g. client workspace/readFile not yet handled), the error is caught
-   * so the server does not crash; callers can retry initSfdxProjectConfigCache() later.
-   */
   public initialize(workspaceType: WorkspaceType): void {
     this.type = workspaceType;
-    if (this.type === 'SFDX') {
-      void this.initSfdxProjectConfigCache().catch(() => {
-        // Config load failed (e.g. workspace/readFile unhandled or file missing); continue without config
-        Console.error('Failed to load SFDX project config, continuing without it').pipe(Effect.runSync);
-      });
-    }
+    this.updateNamespaceRootTypeCache();
   }
 
   public async isAuraMarkup(document: TextDocument): Promise<boolean> {
@@ -306,22 +211,15 @@ export class LWCWorkspaceContext {
   }
 
   private async isInsideAuraRoots(document: TextDocument): Promise<boolean> {
-    // Normalize file path to ensure consistent format (especially Windows drive letter casing and path separators)
-    const file = normalizePath(toResolvedPath(document.uri));
-    return this.workspaceRoots.some(ws => pathStartsWith(file, ws)) && this.isFileInsideAuraRoots(file);
+    const file = this.fileSystemAccessor.uriToNormalizedPath(document.uri);
+    return (await this.findNamespaceRootsUsingTypeCache()).aura.some(root => pathStartsWith(file, `${root}/`));
   }
 
   public async isFileInsideModulesRoots(file: string): Promise<boolean> {
     // Normalize file path to ensure consistent format (especially Windows drive letter casing and path separators)
     const normalizedFile = normalizePath(file);
     const namespaceRoots = await this.findNamespaceRootsUsingTypeCache();
-    return namespaceRoots.lwc.some(root => pathStartsWith(normalizedFile, root));
-  }
-
-  private async isFileInsideAuraRoots(file: string): Promise<boolean> {
-    // Normalize file path to ensure consistent format (especially Windows drive letter casing and path separators)
-    const normalizedFile = normalizePath(file);
-    return (await this.findNamespaceRootsUsingTypeCache()).aura.some(root => pathStartsWith(normalizedFile, root));
+    return namespaceRoots.lwc.some(root => normalizedFile === root || pathStartsWith(normalizedFile, `${root}/`));
   }
 
   public clearNamespaceCache(): void {
@@ -345,22 +243,13 @@ export class LWCWorkspaceContext {
     };
     switch (this.type) {
       case 'SFDX': {
-        // Discover lwc/aura roots within each registered package directory from sfdx-project.json.
-        // Scoping the search per package prevents picking up unregistered folders that happen to
-        // contain an lwc/ directory.
-        const config = await this.initSfdxProjectConfigCache();
-        for (const root of this.workspaceRoots) {
-          for (const pkg of config.packageDirectories) {
-            const pkgRoot = normalizePath(path.join(root, pkg.path));
-
-            const lwcFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**', pkgRoot);
-            roots.lwc.push(...namespaceDirs('lwc')(lwcFiles));
-
-            const auraFiles = await this.fileSystemAccessor.findFilesWithGlobAsync('**/aura/**', pkgRoot);
-            roots.aura.push(...namespaceDirs('aura')(auraFiles));
-          }
-        }
-        return roots;
+        const packageDirectoryUris = this.options?.packageDirectoryUris;
+        if (!packageDirectoryUris) return roots;
+        const [lwcFiles, auraFiles] = await Promise.all([
+          findFilesInPackageDirectories(this.fileSystemAccessor, packageDirectoryUris, '**/lwc/**'),
+          findFilesInPackageDirectories(this.fileSystemAccessor, packageDirectoryUris, '**/aura/**')
+        ]);
+        return { lwc: namespaceDirs('lwc')(lwcFiles), aura: namespaceDirs('aura')(auraFiles) };
       }
       case 'CORE_ALL': {
         // optimization: discover LWC roots under project/modules/ via findFilesWithGlobAsync
@@ -404,33 +293,11 @@ export class LWCWorkspaceContext {
   }
 
   public async isInsideModulesRoots(document: TextDocument): Promise<boolean> {
-    // Normalize file path to ensure consistent format (especially Windows drive letter casing and path separators)
-    const resolvedPath = toResolvedPath(document.uri);
-    const file = normalizePath(resolvedPath);
-
-    for (const ws of this.workspaceRoots) {
-      // Normalize workspace root to ensure consistent format
-      const normalizedWs = normalizePath(ws);
-
-      // For memfs:// URIs, workspace roots don't have leading slashes, but toResolvedPath returns paths with leading slashes
-      // For file:// URIs, both workspace roots and resolved paths have leading slashes
-      // So we need to match the file path format to the workspace root format
-      // Workspace root doesn't have leading slash (memfs case), but file path does - remove it
-      const normalizedFile =
-        !normalizedWs.startsWith('/') && file.startsWith('/') && !file.startsWith('//')
-          ? normalizePath(file.substring(1))
-          : file;
-
-      const startsWith = pathStartsWith(normalizedFile, normalizedWs);
-
-      if (startsWith) {
-        // Pass the normalized file path to isFileInsideModulesRoots
-        // which expects paths in the same format as namespace roots
-        const result = await this.isFileInsideModulesRoots(normalizedFile);
-        return result;
-      }
-    }
-    return false;
+    const file = this.fileSystemAccessor.uriToNormalizedPath(document.uri);
+    return (
+      (this.type === 'SFDX' || this.workspaceRoots.some(root => pathStartsWith(file, root))) &&
+      (await this.isFileInsideModulesRoots(file))
+    );
   }
 
   public async isLWCJavascript(document: TextDocument): Promise<boolean> {
@@ -460,7 +327,7 @@ export class LWCWorkspaceContext {
   }
 
   private async writeTsconfigJson(): Promise<void> {
-    if (this.type !== 'SFDX') {
+    if (this.type !== 'SFDX' || !this.options?.packageDirectoryUris) {
       return;
     }
     // Write tsconfig.sfdx.json first
@@ -476,12 +343,7 @@ export class LWCWorkspaceContext {
 
     const forceignore = path.join(this.workspaceRoots[0], '.forceignore');
     // TODO: We should only be looking through modules that have TS files
-    const modulesDirs = await getModulesDirs(
-      this.type,
-      this.workspaceRoots,
-      this.fileSystemAccessor,
-      this.initSfdxProjectConfigCache
-    );
+    const { lwc: modulesDirs } = await this.findNamespaceRootsUsingTypeCache();
 
     // Write tsconfig.json in each module directory.
     for (const modulesDir of modulesDirs) {
@@ -533,12 +395,8 @@ export class LWCWorkspaceContext {
   }
 
   private async writeSfdxJsconfig(): Promise<void> {
-    const modulesDirs = await getModulesDirs(
-      this.type,
-      this.workspaceRoots,
-      this.fileSystemAccessor,
-      this.initSfdxProjectConfigCache
-    );
+    if (!this.options?.packageDirectoryUris) return;
+    const { lwc: modulesDirs } = await this.findNamespaceRootsUsingTypeCache();
 
     await Effect.forEach(
       modulesDirs,
@@ -656,12 +514,7 @@ export class LWCWorkspaceContext {
   }
 
   private async writeCoreJsconfig(): Promise<void> {
-    const modulesDirs = await getModulesDirs(
-      this.type,
-      this.workspaceRoots,
-      this.fileSystemAccessor,
-      this.initSfdxProjectConfigCache
-    );
+    const modulesDirs = await getCoreModulesDirs(this.type, this.workspaceRoots, this.fileSystemAccessor);
 
     return Effect.forEach(
       modulesDirs,
@@ -711,10 +564,11 @@ export class LWCWorkspaceContext {
 
   private async writeTypings(): Promise<void> {
     const typingsDir = getTypingsDir(this.type, this.workspaceRoots);
-    if (!typingsDir || !this.sfdxTypingsDir) {
+    const sfdxTypingsDir = this.options?.sfdxTypingsDir;
+    if (!typingsDir || !sfdxTypingsDir) {
       return;
     }
-    const base = this.sfdxTypingsDir.replace(/\/$/, '');
+    const base = sfdxTypingsDir.replace(/\/$/, '');
     return Effect.forEach(
       ['lds.d.ts', 'messageservice.d.ts', 'apex.d.ts', 'engine.d.ts', 'schema.d.ts'],
       name =>

@@ -12,11 +12,11 @@ import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
 import type { URI } from 'vscode-uri';
 import { appendToChannel } from '../channel';
 import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
-import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
+import { buildDocumentSelector, getBaseClientOptions, type LwcClientInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
-  initializationOptions: LwcInitializationOptions,
+  initializationOptions: LwcClientInitializationOptions,
   writeFile: WriteFile,
   packageDirectoryUris?: URI[]
 ): LanguageClient => {

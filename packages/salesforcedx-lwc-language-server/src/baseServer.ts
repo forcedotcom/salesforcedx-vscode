@@ -10,6 +10,7 @@ import {
   getBasename,
   type AttributeInfo,
   LspFileSystemAccessor,
+  LwcInitializationOptions,
   type NormalizedPath,
   type WorkspaceType,
   LWC_SERVER_READY_NOTIFICATION
@@ -17,6 +18,8 @@ import {
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import { basename, dirname, parse } from 'node:path';
 import {
   getLanguageService,
@@ -34,8 +37,11 @@ import {
   type TextDocumentChangeEvent,
   Location,
   type WorkspaceFolder,
+  type InitializeError,
   type InitializeResult,
   type InitializeParams,
+  ErrorCodes,
+  ResponseError,
   type TextDocumentPositionParams,
   type CompletionParams,
   type DidChangeWatchedFilesParams,
@@ -48,7 +54,6 @@ import {
   type FileEvent
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { URI, Utils } from 'vscode-uri';
 import { AuraDataProvider } from './auraDataProvider';
 import ComponentIndexer from './componentIndexer';
 import { TYPESCRIPT_SUPPORT_SETTING } from './constants';
@@ -78,6 +83,7 @@ import {
 
 const propertyRegex = new RegExp(/\{(?<property>\w+)\.*.*\}/);
 const iteratorRegex = new RegExp(/iterator:(?<name>\w+)/);
+const decodeInitializationOptions = LwcInitializationOptions.pipe(Schema.UndefinedOr, Schema.decodeUnknownResult);
 
 type Token = 'tag' | 'attributeKey' | 'attributeValue' | 'dynamicAttributeValue' | 'content' | 'dynamicContent';
 
@@ -100,17 +106,15 @@ export const findDynamicContent = (text: string, offset: number): string | null 
   return null;
 };
 
-const isLWCWatchedDirectory = async (context: LWCWorkspaceContext, uri: string): Promise<boolean> => {
-  const file = toResolvedPath(uri);
-  return await context.isFileInsideModulesRoots(file);
-};
-
 const containsDeletedLwcWatchedDirectory = async (
   context: LWCWorkspaceContext,
+  fileSystemAccessor: LspFileSystemAccessor,
   changes: FileEvent[]
 ): Promise<boolean> => {
   for (const event of changes) {
-    const insideLwcWatchedDirectory = await isLWCWatchedDirectory(context, event.uri);
+    const insideLwcWatchedDirectory = await context.isFileInsideModulesRoots(
+      fileSystemAccessor.uriToNormalizedPath(event.uri)
+    );
     if (event.type === FileChangeType.Deleted && insideLwcWatchedDirectory) {
       const { dir, name, ext } = parse(event.uri);
       const folder = basename(dir);
@@ -145,6 +149,7 @@ export abstract class BaseServer {
   /** Data bag used to call typing indexer functions on file-change events. Set after delayed init. */
   private typingIndexerData: TypingIndexerData | undefined;
   protected workspaceType: WorkspaceType;
+  private packageDirectoryUris?: readonly string[];
 
   constructor() {
     this.connection = this.createConnection();
@@ -163,12 +168,19 @@ export abstract class BaseServer {
 
   protected abstract createConnection(): Connection;
 
-  public onInitialize(params: InitializeParams): InitializeResult {
+  public onInitialize(params: InitializeParams): InitializeResult | ResponseError<InitializeError> {
+    const decoded = decodeInitializationOptions(params.initializationOptions ?? undefined);
+    if (Result.isFailure(decoded)) {
+      return new ResponseError(
+        ErrorCodes.InvalidParams,
+        `Invalid LWC initialization options: ${decoded.failure.message}`,
+        { retry: false }
+      );
+    }
+    const initializationOptions = decoded.success;
     this.workspaceFolders = params.workspaceFolders ?? [];
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    this.workspaceType = params.initializationOptions?.workspaceType ?? 'UNKNOWN';
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const sfdxTypingsDir: string | undefined = params.initializationOptions?.sfdxTypingsDir;
+    this.workspaceType = initializationOptions?.workspaceType ?? 'UNKNOWN';
+    this.packageDirectoryUris = initializationOptions?.packageDirectoryUris;
 
     // Set workspace folder URIs first so the provider can convert paths to the client's scheme (e.g. memfs:// in browser).
     // Without this, fileExists/getFileStat send file:// URIs and the client cannot find files in memfs.
@@ -186,9 +198,12 @@ export abstract class BaseServer {
     this.documents.onDidSave(changeEvent => this.onDidSave(changeEvent));
 
     // Create context but don't initialize yet - wait for files to be loaded via onDidOpen
-    this.context = new LWCWorkspaceContext(this.workspaceRoots, this.fileSystemAccessor, this.connection, {
-      sfdxTypingsDir
-    });
+    this.context = new LWCWorkspaceContext(
+      this.workspaceRoots,
+      this.fileSystemAccessor,
+      this.connection,
+      initializationOptions
+    );
 
     // Return capabilities immediately so the client sends the Initialize response and attaches
     // workspace/readFile and workspace/stat handlers. Defer performDelayedInitialization to the next tick
@@ -447,14 +462,14 @@ export abstract class BaseServer {
       const lwcRootCreated = changes.some(
         event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
       );
-      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, changes);
+      const lwcDeleted = await containsDeletedLwcWatchedDirectory(this.context, this.fileSystemAccessor, changes);
 
       const newBundleJsPaths: string[] = [];
       if (!lwcRootCreated && !lwcDeleted) {
         for (const event of changes) {
-          const insideLwcWatchedDirectory = await isLWCWatchedDirectory(this.context, event.uri);
+          const filePath = this.fileSystemAccessor.uriToNormalizedPath(event.uri);
+          const insideLwcWatchedDirectory = await this.context.isFileInsideModulesRoots(filePath);
           if (event.type === FileChangeType.Created && insideLwcWatchedDirectory) {
-            const filePath = toResolvedPath(event.uri);
             const { dir, name: fileName, ext } = parse(filePath);
             const folderName = basename(dir);
             const parentFolder = basename(dirname(dir));
@@ -741,6 +756,15 @@ export abstract class BaseServer {
     }
   }
 
+  protected createComponentIndexer(): ComponentIndexer {
+    return new ComponentIndexer({
+      workspaceRoot: this.workspaceRoots[0],
+      fileSystemAccessor: this.fileSystemAccessor,
+      workspaceType: this.workspaceType,
+      packageDirectoryUris: this.packageDirectoryUris
+    });
+  }
+
   /**
    * Performs delayed initialization of context and component indexer
    * Files are loaded into fileSystemAccessor via onDidOpen events
@@ -748,47 +772,19 @@ export abstract class BaseServer {
   protected async performDelayedInitialization(): Promise<void> {
     try {
       this.context.initialize(this.workspaceType);
-      const basePath = this.workspaceRoots[0];
-      const [html, js, ts] = await Promise.all([
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.html', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.js', basePath),
-        this.fileSystemAccessor.findFilesWithGlobAsync('**/lwc/**/*.ts', basePath)
-      ]);
-      const hasLwcFiles = html.length > 0 || js.length > 0 || ts.length > 0;
-      Logger.info(
-        `[LWC] performDelayedInitialization: findFiles result html=${html.length} js=${js.length} ts=${ts.length} hasLwcFiles=${hasLwcFiles}`
-      );
-
-      if (hasLwcFiles) {
-        this.context.clearNamespaceCache();
-      }
-
-      // For SFDX workspaces, wait for sfdx-project.json to be loaded before initializing component indexer
-      if (this.workspaceType === 'SFDX') {
-        const folder0 = this.workspaceFolders[0];
-        const sfdxProjectUri = folder0 ? Utils.joinPath(URI.parse(folder0.uri), 'sfdx-project.json').toString() : '';
-        const sfdxExists = sfdxProjectUri ? await this.fileSystemAccessor.fileExists(sfdxProjectUri) : false;
-        if (!sfdxExists) {
-          Logger.info(
-            `[LWC] performDelayedInitialization: SFDX workspace but sfdx-project.json not found at ${sfdxProjectUri}, exiting early`
-          );
-          return;
-        }
-      }
-
-      this.componentIndexer = new ComponentIndexer({
-        workspaceRoot: this.workspaceRoots[0],
-        fileSystemAccessor: this.fileSystemAccessor,
-        workspaceType: this.workspaceType,
-        workspaceFolderUri: this.workspaceFolders[0]?.uri
-      });
+      this.componentIndexer = this.createComponentIndexer();
 
       await this.componentIndexer.init();
 
       // Update data providers to use the new indexer
       this.lwcDataProvider = new LWCDataProvider({ indexer: this.componentIndexer });
       this.auraDataProvider = new AuraDataProvider({ indexer: this.componentIndexer });
-      this.typingIndexerData = await initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor);
+      this.typingIndexerData = await initializeTypings({
+        workspaceRoot: this.workspaceRoots[0],
+        fileSystemAccessor: this.fileSystemAccessor,
+        projectType: this.componentIndexer.workspaceType,
+        packageDirectoryUris: this.packageDirectoryUris
+      });
       this.languageService = getLanguageService({
         customDataProviders: [this.lwcDataProvider, this.auraDataProvider],
         useDefaultDataProvider: false

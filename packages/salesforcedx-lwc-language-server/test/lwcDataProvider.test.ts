@@ -35,7 +35,7 @@ import { URI } from 'vscode-uri';
 import ComponentIndexer from '../src/componentIndexer';
 import { type DataProviderAttributes, LWCDataProvider } from '../src/lwcDataProvider';
 import { type TagAttrs, createTag, getTagName } from '../src/tag';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 // Discovery via workspace/findFiles (no server-side cache)
 sfdxFileSystemAccessor.setWorkspaceFolderUris([URI.file(SFDX_WORKSPACE_ROOT).toString()]);
@@ -43,8 +43,7 @@ sfdxFileSystemAccessor.setConnection(
   createMockWorkspaceFindFilesConnection(SFDX_WORKSPACE_ROOT, getSfdxWorkspaceRelativePaths()) as Connection
 );
 
-// LspFileSystemAccessor has no LSP read/stat in tests, so init() would exit early (fileExists(sfdx-project.json))
-// and createTagFromFile would get no content. Mock stat/content from SFDX_WORKSPACE_STRUCTURE so discovery works.
+// Mock stat/content from SFDX_WORKSPACE_STRUCTURE so createTagFromFile can read discovered components.
 const contentByPath: Record<string, string> = {};
 for (const [rel, content] of Object.entries(SFDX_WORKSPACE_STRUCTURE)) {
   contentByPath[normalizePath(path.join(SFDX_WORKSPACE_ROOT, rel.replaceAll('\\', '/')))] = content as string;
@@ -74,7 +73,8 @@ beforeAll(() => {
 
 const componentIndexer: ComponentIndexer = new ComponentIndexer({
   workspaceRoot: SFDX_WORKSPACE_ROOT,
-  fileSystemAccessor: sfdxFileSystemAccessor
+  fileSystemAccessor: sfdxFileSystemAccessor,
+  packageDirectoryUris: sfdxPackageDirectoryUris
 });
 const attributes: DataProviderAttributes = {
   indexer: componentIndexer

@@ -16,7 +16,6 @@ import {
 import { type TextDocument } from 'vscode-languageserver-textdocument';
 import { AuraDataProvider } from './auraDataProvider';
 import { BaseServer } from './baseServer';
-import ComponentIndexer from './componentIndexer';
 import { LWCDataProvider } from './lwcDataProvider';
 
 export default class Server extends BaseServer {
@@ -33,12 +32,7 @@ export default class Server extends BaseServer {
     if (!this.componentIndexer) {
       return;
     }
-    this.componentIndexer = new ComponentIndexer({
-      workspaceRoot: this.workspaceRoots[0],
-      fileSystemAccessor: this.fileSystemAccessor,
-      workspaceType: this.workspaceType,
-      workspaceFolderUri: this.workspaceFolders[0]?.uri
-    });
+    this.componentIndexer = this.createComponentIndexer();
     await this.componentIndexer.init();
     this.lwcDataProvider = new LWCDataProvider({ indexer: this.componentIndexer });
     this.auraDataProvider = new AuraDataProvider({ indexer: this.componentIndexer });

@@ -4,6 +4,9 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Schema from 'effect/Schema';
+import { WorkspaceType } from './shared';
+
 export const LIGHTNING_SETTINGS_SECTION = 'salesforcedx-vscode-lightning';
 
 export {
@@ -66,6 +69,15 @@ export type { PackageJson } from './types/packageJson';
  * is complete and the server is ready to serve requests.
  */
 export const LWC_SERVER_READY_NOTIFICATION = 'custom/lwcServerReady';
+
+export const LwcInitializationOptions = Schema.Struct({
+  workspaceType: WorkspaceType,
+  /** URI of the extension's bundled SFDX typings directory. */
+  sfdxTypingsDir: Schema.optional(Schema.String),
+  /** Serialized package directory URIs. Omitted when project data is unavailable. */
+  packageDirectoryUris: Schema.String.pipe(Schema.Array, Schema.optional)
+});
+export type LwcInitializationOptions = typeof LwcInitializationOptions.Type;
 
 /**
  * Custom LSP notification sent by the Aura server when delayed initialization

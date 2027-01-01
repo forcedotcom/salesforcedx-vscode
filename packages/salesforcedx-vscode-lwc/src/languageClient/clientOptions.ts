@@ -6,7 +6,7 @@
  */
 
 import { code2ProtocolConverter } from '@salesforce/effect-ext-utils';
-import type { WorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common';
+import type { LwcInitializationOptions } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { RelativePattern, workspace } from 'vscode';
 import type { DocumentSelector } from 'vscode-languageclient';
 import { URI } from 'vscode-uri';
@@ -71,20 +71,19 @@ const sharedUriConverters = {
   protocol2Code: protocol2CodeConverter
 };
 
-export type LwcInitializationOptions = {
-  workspaceType: WorkspaceType;
-  /** URI of the extension's sfdx typings directory. The server reads lds.d.ts and messageservice.d.ts from here. */
-  sfdxTypingsDir: string;
-};
+export type LwcClientInitializationOptions = Omit<LwcInitializationOptions, 'packageDirectoryUris'>;
 
 /** Shared language client options. Override documentSelector (and add outputChannel etc.) in node/web. */
 export const getBaseClientOptions = (
-  initializationOptions: LwcInitializationOptions,
+  initializationOptions: LwcClientInitializationOptions,
   packageDirectoryUris?: URI[]
 ) => ({
   synchronize: {
     fileEvents: getSynchronizeFileEvents(packageDirectoryUris)
   },
-  initializationOptions,
+  initializationOptions: {
+    ...initializationOptions,
+    packageDirectoryUris: packageDirectoryUris?.map(uri => uri.toString())
+  } satisfies LwcInitializationOptions,
   uriConverters: sharedUriConverters
 });

@@ -273,11 +273,13 @@ export class LspFileSystemAccessor {
     return stat?.exists ?? false;
   }
 
-  public async findFilesWithGlobAsync(pattern: string, basePath: NormalizedPath): Promise<NormalizedPath[]> {
+  public async findFilesWithGlobAsync(pattern: string, basePathOrUri: string): Promise<NormalizedPath[]> {
     const { connection } = this;
     if (!connection) return [];
     return Effect.tryPromise(() => {
-      const baseFolderUri = getFileUriForPath(basePath, this.workspaceFolderUri);
+      const baseFolderUri = isDocumentUriString(basePathOrUri)
+        ? basePathOrUri
+        : getFileUriForPath(normalizePath(basePathOrUri), this.workspaceFolderUri);
       const params: WorkspaceFindFilesParams = { baseFolderUri, pattern };
       return connection.sendRequest<WorkspaceFindFilesResult>(WORKSPACE_FIND_FILES_REQUEST, params);
     }).pipe(

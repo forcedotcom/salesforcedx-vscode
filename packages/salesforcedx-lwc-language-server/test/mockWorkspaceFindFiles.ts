@@ -7,6 +7,7 @@
 
 import { getMessageFromError } from '@salesforce/effect-ext-utils/utils';
 import { relativePath } from '@salesforce/salesforcedx-lightning-lsp-common';
+import { SFDX_WORKSPACE_ROOT } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
 import {
   WORKSPACE_FIND_FILES_REQUEST,
   type WorkspaceFindFilesParams,
@@ -16,7 +17,11 @@ import * as Glob from 'effect/Glob';
 import { isUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as path from 'node:path';
-import { URI } from 'vscode-uri';
+import { URI, Utils } from 'vscode-uri';
+
+export const sfdxPackageDirectoryUris = ['force-app', 'utils', 'registered-empty-folder'].map(directory =>
+  Utils.joinPath(URI.file(SFDX_WORKSPACE_ROOT), directory).toString()
+);
 
 /** Simulates the client's workspace/findFiles request using workspace fixture paths. */
 export const createMockWorkspaceFindFilesConnection = (workspaceRoot: string, relativePaths: readonly string[]) => ({

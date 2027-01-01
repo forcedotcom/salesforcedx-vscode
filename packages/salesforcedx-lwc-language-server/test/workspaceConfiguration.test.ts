@@ -34,6 +34,7 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
   };
   const accessor = {
     setConnection: () => undefined,
+    uriToNormalizedPath: (uri: string) => normalizePath(URI.parse(uri).fsPath),
     getFileContent: (file: string) => Promise.resolve(files.get(normalizePath(file))),
     getFileStat: (file: string) => Promise.resolve(stat(file)),
     fileExists: (file: string) => Promise.resolve(stat(file)?.exists ?? false),
@@ -49,12 +50,14 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
       });
       return Promise.resolve([...entries.values()]);
     },
-    findFilesWithGlobAsync: (pattern: string, directory: string) =>
-      Promise.resolve(
+    findFilesWithGlobAsync: (pattern: string, basePathOrUri: string) => {
+      const directory = basePathOrUri.startsWith('file:') ? URI.parse(basePathOrUri).fsPath : basePathOrUri;
+      return Promise.resolve(
         entriesIn(directory)
           .filter(file => minimatch(file, pattern))
           .map(file => normalizePath(join(directory, file)))
-      ),
+      );
+    },
     updateFileContent: (file: string, content: string) => {
       files.set(normalizePath(file), content);
       return Promise.resolve();
@@ -64,11 +67,11 @@ const createFileSystem = (workspaceFiles: Record<string, string>, includeTypings
 };
 
 const registeredPackages = {
-  'sfdx-project.json': JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'utils' }] }),
   'force-app/main/default/lwc/app/app.js': '',
   'utils/meta/lwc/tools/tools.js': '',
   'unregistered/lwc/stray/stray.js': ''
 };
+const packageDirectoryUris = ['force-app', 'utils'].map(directory => URI.file(workspacePath(directory)).toString());
 
 describe('LWCWorkspaceContext workspace configuration', () => {
   it('creates and merges SFDX jsconfig files, preserves .forceignore, and copies typings', async () => {
@@ -85,7 +88,10 @@ describe('LWCWorkspaceContext workspace configuration', () => {
       },
       true
     );
-    const context = new LWCWorkspaceContext(workspaceRoot, accessor, undefined, { sfdxTypingsDir: typingsUri });
+    const context = new LWCWorkspaceContext(workspaceRoot, accessor, undefined, {
+      sfdxTypingsDir: typingsUri,
+      packageDirectoryUris
+    });
     context.initialize('SFDX');
 
     await context.configureProject();
@@ -118,7 +124,7 @@ describe('LWCWorkspaceContext workspace configuration', () => {
       ...registeredPackages,
       'force-app/main/default/lwc/tsconfig.json': '{}'
     });
-    const context = new LWCWorkspaceContext(workspaceRoot, accessor);
+    const context = new LWCWorkspaceContext(workspaceRoot, accessor, undefined, { packageDirectoryUris });
     context.initialize('SFDX');
     await context.configureProject();
     expect(files.has(workspacePath('force-app/main/default/lwc/jsconfig.json'))).toBe(false);
@@ -201,8 +207,16 @@ describe('LWCWorkspaceContext workspace configuration', () => {
   it('classifies Aura markup only inside registered package roots', async () => {
     const registered = 'force-app/main/default/aura/example/example.cmp';
     const unregistered = 'unregistered/aura/example/example.cmp';
-    const { accessor } = createFileSystem({ ...registeredPackages, [registered]: '', [unregistered]: '' });
-    const context = new LWCWorkspaceContext(workspaceRoot, accessor);
+    const unrelatedWorkspace = 'otherRoot/force-app/main/default/aura/example/example.cmp';
+    const { accessor } = createFileSystem({
+      ...registeredPackages,
+      [registered]: '',
+      [unregistered]: '',
+      [unrelatedWorkspace]: ''
+    });
+    const context = new LWCWorkspaceContext([workspaceRoot, workspacePath('otherRoot')], accessor, undefined, {
+      packageDirectoryUris
+    });
     context.initialize('SFDX');
 
     await expect(
@@ -210,6 +224,9 @@ describe('LWCWorkspaceContext workspace configuration', () => {
     ).resolves.toBe(true);
     await expect(
       context.isAuraMarkup(TextDocument.create(URI.file(workspacePath(unregistered)).toString(), 'html', 0, ''))
+    ).resolves.toBe(false);
+    await expect(
+      context.isAuraMarkup(TextDocument.create(URI.file(workspacePath(unrelatedWorkspace)).toString(), 'html', 0, ''))
     ).resolves.toBe(false);
   });
 
