@@ -41,8 +41,8 @@
   "devDependencies": {
     "@salesforce/apex-node": "workspace:*",
     "@salesforce/effect-schemas": "^1.1.0",
-    "@playwright/test": "^1.64.1",
-    "@salesforce/core": "^9.4.1",
+    "@playwright/test": "catalog:",
+    "@salesforce/core": "catalog:",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "salesforcedx-vscode-apex-testing": "workspace:*",
     "salesforcedx-vscode-metadata": "workspace:*",

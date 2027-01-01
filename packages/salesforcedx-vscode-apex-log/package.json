@@ -38,7 +38,7 @@
     "@salesforce/vscode-services": "*"
   },
   "devDependencies": {
-    "@salesforce/core": "^9.4.1",
+    "@salesforce/core": "catalog:",
     "@salesforce/playwright-vscode-ext": "workspace:*",
     "lit": "3.3.3",
     "salesforcedx-vscode-services": "workspace:*"

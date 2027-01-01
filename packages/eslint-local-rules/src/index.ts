@@ -42,6 +42,7 @@ import { noVscodeShowTextDocument } from './noVscodeShowTextDocument';
 import { noVscodeUri } from './noVscodeUri';
 import { noVscodeValidateInputLiterals } from './noVscodeValidateInputLiterals';
 import { noVscodeWithProgress } from './noVscodeWithProgress';
+import { packageJsonCatalogDeps } from './packageJsonCatalogDeps';
 import { packageJsonCommandRefs } from './packageJsonCommandRefs';
 import { packageJsonExtensionIcon } from './packageJsonExtensionIcon';
 import { packageJsonI18nDescriptions } from './packageJsonI18nDescriptions';
@@ -110,6 +111,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'package-json-i18n-descriptions': packageJsonI18nDescriptions,
     'package-json-extension-icon': packageJsonExtensionIcon,
     'package-json-icon-paths': packageJsonIconPaths,
+    'package-json-catalog-deps': packageJsonCatalogDeps,
     'package-json-command-refs': packageJsonCommandRefs,
     'package-json-no-default-true': packageJsonNoDefaultTrue,
     'package-json-no-services-dependency': packageJsonNoServicesDependency,

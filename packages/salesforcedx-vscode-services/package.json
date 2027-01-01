@@ -64,7 +64,7 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@salesforce/playwright-vscode-ext": "*",
+    "@salesforce/playwright-vscode-ext": "workspace:*",
     "memfs": "^4.38.1",
     "svgtofont": "^6.5.2"
   },

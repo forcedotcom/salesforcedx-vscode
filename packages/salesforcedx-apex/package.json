@@ -53,7 +53,7 @@
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/node": "^22.15.1",
     "@types/sinon": "^17.0.3",
-    "prettier": "3.8.3",
+    "prettier": "catalog:",
     "sinon": "^17.0.1"
   },
   "homepage": "https://github.com/forcedotcom/salesforcedx-vscode/tree/develop/packages/salesforcedx-apex#readme",
