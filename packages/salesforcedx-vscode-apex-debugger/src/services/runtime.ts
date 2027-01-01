@@ -14,3 +14,9 @@ export const getRuntime = () => {
   _apexDebuggerRuntime ??= createApexDebuggerRuntime();
   return _apexDebuggerRuntime;
 };
+
+export const disposeRuntime = async (): Promise<void> => {
+  const runtime = _apexDebuggerRuntime;
+  _apexDebuggerRuntime = undefined;
+  await runtime?.dispose();
+};

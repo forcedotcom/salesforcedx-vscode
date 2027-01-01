@@ -5,31 +5,21 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import type { MockInstance as VitestMockInstance } from 'vitest';
-import { CommandOutput } from '../../../src/cli/commandOutput';
-import { SfCommandBuilder } from '../../../src/cli/sfCommandBuilder';
-import { BreakpointService, DEBUGGER_BREAKPOINT_ID_PREFIX } from '../../../src/core/breakpointService';
-import { CliCommandExecutor } from '../../../src/core/cliCommandExecutor';
+import { SalesforceId } from '@salesforce/effect-schemas/branded';
+import { type Session } from '@salesforce/sf-core';
+import * as Schema from 'effect/Schema';
+import { BreakpointService } from '../../../src/core/breakpointService';
+import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
 
 describe('breakpointService Unit Tests.', () => {
-  const bpId = `${DEBUGGER_BREAKPOINT_ID_PREFIX}defabreakpoint`;
+  const bpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000001`);
+  const existingBpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000002`);
+  const sessionId = SalesforceId.make('07a000000000001');
+  const session = {} as Session;
 
   let breakpointService: BreakpointService;
-  let executeMock: VitestMockInstance;
-  let getCmdResultMock: VitestMockInstance;
   beforeEach(() => {
-    executeMock = vi.fn().mockReturnValue(undefined);
-    vi.spyOn(CliCommandExecutor.prototype, 'execute').mockImplementation(executeMock as any);
-
-    vi.spyOn(SfCommandBuilder.prototype, 'withArg').mockReturnThis();
-    vi.spyOn(SfCommandBuilder.prototype, 'withFlag').mockReturnThis();
-    vi.spyOn(SfCommandBuilder.prototype, 'withJson').mockReturnThis();
-    vi.spyOn(SfCommandBuilder.prototype, 'build').mockReturnValue({} as any);
-
-    getCmdResultMock = vi.fn();
-    vi.spyOn(CommandOutput.prototype, 'getCmdResult').mockImplementation(getCmdResultMock as any);
-
-    breakpointService = new BreakpointService({});
+    breakpointService = new BreakpointService();
   });
 
   it('Should be able to construct an instance.', () => {
@@ -50,18 +40,18 @@ describe('breakpointService Unit Tests.', () => {
     expect(breakpointService.hasLineNumberMapping()).toBeFalsy();
   });
 
-  describe('isApexDebuggerBreakpointId()', () => {
+  describe('BreakpointIdPrefix', () => {
     it('Should return false if isApexDebuggerBreakpointId is empty.', () => {
-      expect(breakpointService.isApexDebuggerBreakpointId('')).toBeFalsy();
+      expect(Schema.is(toolingBreakpoints.BreakpointIdPrefix)('')).toBeFalsy();
     });
 
     it('Should return false if isApexDebuggerBreakpointId is not the debugger id.', () => {
-      expect(breakpointService.isApexDebuggerBreakpointId('NOT_THE_DEBUGGER_ID')).toBeFalsy();
+      expect(Schema.is(toolingBreakpoints.BreakpointIdPrefix)('NOT_THE_DEBUGGER_ID')).toBeFalsy();
     });
 
     it('Should return true if isApexDebuggerBreakpointId is not value.', () => {
-      const idWithBP = `${DEBUGGER_BREAKPOINT_ID_PREFIX}dfadfw32f`;
-      const hasBP = breakpointService.isApexDebuggerBreakpointId(idWithBP);
+      const idWithBP = `${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}dfadfw32f`;
+      const hasBP = Schema.is(toolingBreakpoints.BreakpointIdPrefix)(idWithBP);
       expect(hasBP).toBeTruthy();
     });
   });
@@ -139,13 +129,13 @@ describe('breakpointService Unit Tests.', () => {
 
   describe('cacheLineBreakpoint()', () => {
     it('Should return undefined if cacheLineBreakpoint is empty.', () => {
-      breakpointService.cacheLineBreakpoint('test', 1, 'test');
+      breakpointService.cacheLineBreakpoint('test', 1, bpId);
       const cache = breakpointService.getLineBreakpointCache();
       expect(cache).toBeDefined();
     });
 
     it('Should add a new line breakpoint to the cache.', () => {
-      breakpointService.cacheLineBreakpoint('test', 1, 'test');
+      breakpointService.cacheLineBreakpoint('test', 1, bpId);
       const cache = breakpointService.getLineBreakpointCache();
       expect(cache.get('test')).toBeDefined();
     });
@@ -158,7 +148,7 @@ describe('breakpointService Unit Tests.', () => {
     });
 
     it('Should return a set of breakpoints.', () => {
-      breakpointService.cacheLineBreakpoint('test', 1, 'test');
+      breakpointService.cacheLineBreakpoint('test', 1, bpId);
       const cache = breakpointService.getBreakpointsFor('test');
       expect(cache).toBeDefined();
     });
@@ -195,201 +185,67 @@ describe('breakpointService Unit Tests.', () => {
     });
 
     it('Should return a breakpoint.', () => {
-      breakpointService.cacheLineBreakpoint('test', 1, 'test');
+      breakpointService.cacheLineBreakpoint('test', 1, bpId);
       const lines = breakpointService.getBreakpointsFor('test');
       expect(lines.size).toBe(1);
       expect(lines.has(1)).toBe(true);
     });
   });
 
-  describe('createLineBreakpoint()', () => {
-    it('Should resolve to breakpointId if found.', async () => {
-      getCmdResultMock.mockResolvedValue(
-        JSON.stringify({
-          result: { id: bpId }
-        })
-      );
-      const result = await breakpointService.createLineBreakpoint('fake/project/path', 'fakeSessionId', 'test', 1);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-      expect(result).toEqual(bpId);
-    });
-
-    it('Should reject with result if not a breakpoint id.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      });
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(
-        breakpointService.createLineBreakpoint('fake/project/path', 'fakeSessionId', 'test', 1)
-      ).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-    });
-
-    it('Should reject with result if not able to parse.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      }).substring(1);
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(
-        breakpointService.createLineBreakpoint('fake/project/path', 'fakeSessionId', 'test', 1)
-      ).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-    });
-  });
-
-  describe('deleteBreakpoint()', () => {
-    it('Should resolve to breakpointId if deleted.', async () => {
-      getCmdResultMock.mockResolvedValue(
-        JSON.stringify({
-          result: { id: bpId }
-        })
-      );
-      const result = await breakpointService.deleteBreakpoint('fake/project/path', bpId);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-      expect(result).toEqual(bpId);
-    });
-
-    it('Should reject with result if not a breakpoint id.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      });
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(breakpointService.deleteBreakpoint('fake/project/path', bpId)).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-    });
-
-    it('Should reject with result if not able to parse.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      }).substring(1);
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(breakpointService.deleteBreakpoint('fake/project/path', bpId)).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-    });
-  });
-
   describe('reconcileLineBreakpoints()', () => {
     const fakeUri = 'fake/project/path';
     beforeEach(() => {
-      vi.spyOn(breakpointService, 'deleteBreakpoint').mockResolvedValue(bpId);
-      vi.spyOn(breakpointService, 'createLineBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'createLineBreakpoint').mockResolvedValue(bpId);
       vi.spyOn(breakpointService, 'getTyperefFor').mockReturnValue('typeref');
     });
 
     it('Should delete breakpoint if known and not in clientLines.', async () => {
-      (breakpointService as any).lineBreakpointCache.set(fakeUri, [
-        {
-          line: 1,
-          breakpointId: `${bpId}1`
-        }
-      ]);
+      breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
-      await breakpointService.reconcileLineBreakpoints('fake/project/path', fakeUri, 'test', [2, 3]);
-      expect(breakpointService.deleteBreakpoint).toHaveBeenCalledWith('fake/project/path', `${bpId}1`);
+      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
+      expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
     });
 
     it('Should create a breakpoint if typeref is found .', async () => {
-      (breakpointService as any).lineBreakpointCache.set(fakeUri, [
-        {
-          line: 1,
-          breakpointId: `${bpId}1`
-        }
-      ]);
+      breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
-      await breakpointService.reconcileLineBreakpoints('fake/project/path', fakeUri, 'test', [2, 3]);
-      expect(breakpointService.createLineBreakpoint).toHaveBeenCalledWith('fake/project/path', 'test', 'typeref', 2);
-      expect(breakpointService.createLineBreakpoint).toHaveBeenCalledWith('fake/project/path', 'test', 'typeref', 3);
-    });
-  });
-
-  describe('createExceptionBreakpoint()', () => {
-    it('Should resolve to breakpointId if deleted.', async () => {
-      getCmdResultMock.mockResolvedValue(
-        JSON.stringify({
-          result: { id: bpId }
-        })
-      );
-      const result = await breakpointService.createExceptionBreakpoint(
-        'fake/project/path',
-        'fakeSessionId',
-        'fakeTypeRef'
-      );
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-      expect(result).toEqual(bpId);
-    });
-
-    it('Should reject with result if not a breakpoint id.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      });
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(
-        breakpointService.createExceptionBreakpoint('fake/project/path', 'fakeSessionId', 'fakeTypeRef')
-      ).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
-    });
-
-    it('Should reject with result if not able to parse.', async () => {
-      const expectedResults = JSON.stringify({
-        result: { id: 'notABPId' }
-      }).substring(1);
-      getCmdResultMock.mockResolvedValue(expectedResults);
-
-      await expect(
-        breakpointService.createExceptionBreakpoint('fake/project/path', 'fakeSessionId', 'fakeTypeRef')
-      ).rejects.toEqual(expectedResults);
-      expect(executeMock).toHaveBeenCalled();
-      expect(getCmdResultMock).toHaveBeenCalled();
+      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
+      expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 2);
+      expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 3);
     });
   });
 
   describe('reconcileExceptionBreakpoints()', () => {
     beforeEach(() => {
-      vi.spyOn(breakpointService, 'deleteBreakpoint').mockResolvedValue(undefined);
-      vi.spyOn(breakpointService, 'createExceptionBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'createExceptionBreakpoint').mockResolvedValue(bpId);
       (breakpointService as any).exceptionBreakpointCache = {
-        get: vi.fn().mockReturnValue('test'),
+        get: vi.fn().mockReturnValue(existingBpId),
         set: vi.fn(),
         delete: vi.fn()
       };
     });
     it('Should delete breakpoint if known and never.', async () => {
-      await breakpointService.reconcileExceptionBreakpoints('fake/project/path', 'fakeSessionId', {
+      await breakpointService.reconcileExceptionBreakpoints(session, sessionId, {
         label: 'fakeFake',
         typeref: 'test',
         breakMode: 'never'
       });
-      expect(breakpointService.deleteBreakpoint).toHaveBeenCalledWith('fake/project/path', 'test');
+      expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
       expect((breakpointService as any).exceptionBreakpointCache.delete).toHaveBeenCalledWith('test');
       expect((breakpointService as any).exceptionBreakpointCache.set).not.toHaveBeenCalled();
     });
 
     it('Should create breakpoint if not known and always.', async () => {
       (breakpointService as any).exceptionBreakpointCache.get.mockReturnValue(undefined);
-      await breakpointService.reconcileExceptionBreakpoints('fake/project/path', 'fakeSessionId', {
+      await breakpointService.reconcileExceptionBreakpoints(session, sessionId, {
         label: 'fakeFake',
         typeref: 'test',
         breakMode: 'always'
       });
-      expect(breakpointService.deleteBreakpoint).not.toHaveBeenCalled();
-      expect(breakpointService.createExceptionBreakpoint).toHaveBeenCalledWith(
-        'fake/project/path',
-        'fakeSessionId',
-        'test'
-      );
+      expect(toolingBreakpoints.deleteBreakpoint).not.toHaveBeenCalled();
+      expect(toolingBreakpoints.createExceptionBreakpoint).toHaveBeenCalledWith(session, sessionId, 'test');
       expect((breakpointService as any).exceptionBreakpointCache.delete).not.toHaveBeenCalled();
       expect((breakpointService as any).exceptionBreakpointCache.set).toHaveBeenCalledWith('test', bpId);
     });

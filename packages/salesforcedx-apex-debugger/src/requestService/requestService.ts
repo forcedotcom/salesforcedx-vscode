@@ -13,15 +13,9 @@ import * as HttpBody from 'effect/http/HttpBody';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Match from 'effect/Match';
+import { isError } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
-import {
-  CLIENT_ID,
-  DEFAULT_CONNECTION_TIMEOUT_MS,
-  ENV_HTTPS_PROXY,
-  ENV_HTTP_PROXY,
-  ENV_SF_TARGET_ORG,
-  ENV_SF_ORG_INSTANCE_URL
-} from '../constants';
+import { CLIENT_ID, DEFAULT_CONNECTION_TIMEOUT_MS } from '../constants';
 import { type BaseCommand } from './baseCommand';
 
 class ProxyAgentError extends Schema.TaggedError<ProxyAgentError>()('ProxyAgentError', {
@@ -47,25 +41,6 @@ export const createRequestConfig = (): RequestConfig => ({
   proxyStrictSSL: false,
   connectionTimeoutMs: DEFAULT_CONNECTION_TIMEOUT_MS
 });
-
-export const getRequestEnvVars = ({
-  proxyUrl,
-  instanceUrl,
-  accessToken
-}: Readonly<RequestConfig>): NodeJS.ProcessEnv => {
-  const envVars = { ...process.env };
-  if (proxyUrl) {
-    envVars[ENV_HTTP_PROXY] = proxyUrl;
-    envVars[ENV_HTTPS_PROXY] = proxyUrl;
-  }
-  if (instanceUrl) {
-    envVars[ENV_SF_ORG_INSTANCE_URL] = instanceUrl;
-  }
-  if (accessToken) {
-    envVars[ENV_SF_TARGET_ORG] = accessToken;
-  }
-  return envVars;
-};
 
 export const executeRequest =
   (config: Readonly<RequestConfig>) =>
@@ -95,8 +70,13 @@ export const executeRequest =
         Effect.try({
           try: () =>
             proxyUrl
-              ? new Undici.ProxyAgent({ uri: proxyUrl, token: proxyAuthorization, proxyTls: tls, requestTls: tls })
-              : new Undici.EnvHttpProxyAgent(),
+              ? new Undici.ProxyAgent({
+                  uri: proxyUrl,
+                  ...(proxyAuthorization ? { token: proxyAuthorization } : {}),
+                  proxyTls: tls,
+                  requestTls: tls
+                })
+              : new Undici.EnvHttpProxyAgent({ ...(proxyAuthorization ? { token: proxyAuthorization } : {}) }),
           catch: cause => new ProxyAgentError({ message: 'Failed to create proxy agent', cause })
         }),
         agent => Effect.promise(() => agent.destroy())
@@ -121,7 +101,7 @@ export const executeRequest =
             ProxyAgentError: ({ cause }) => String(cause),
             HttpResponseError: ({ body }) => body
           }),
-          Match.orElse(({ cause, message }) => (cause instanceof Error ? `${message}: ${cause.message}` : message))
+          Match.orElse(({ cause, message }) => (isError(cause) ? `${message}: ${cause.message}` : message))
         )
       ),
       Effect.runPromise

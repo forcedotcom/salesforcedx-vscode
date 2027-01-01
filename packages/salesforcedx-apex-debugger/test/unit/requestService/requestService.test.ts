@@ -7,21 +7,9 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { gzipSync } from 'node:zlib';
-import {
-  CLIENT_ID,
-  DEFAULT_CONNECTION_TIMEOUT_MS,
-  ENV_HTTPS_PROXY,
-  ENV_HTTP_PROXY,
-  ENV_SF_TARGET_ORG,
-  ENV_SF_ORG_INSTANCE_URL
-} from '../../../src/constants';
+import { CLIENT_ID, DEFAULT_CONNECTION_TIMEOUT_MS } from '../../../src/constants';
 import { BaseCommand } from '../../../src/requestService/baseCommand';
-import {
-  createRequestConfig,
-  executeRequest,
-  getRequestEnvVars,
-  type RequestConfig
-} from '../../../src/requestService/requestService';
+import { createRequestConfig, executeRequest, type RequestConfig } from '../../../src/requestService/requestService';
 
 const testCommandUrl = 'this.is.a.test/location';
 const testRequestBody = '{"name":"Café"}';
@@ -42,8 +30,6 @@ class TestCommand extends BaseCommand {
 }
 
 describe('Debugger requests', () => {
-  const testProxyUrl = 'https://imma.proxy.url.com';
-  const testInstanceUrl = 'https://where.is/the/instance';
   const testAccessToken = 'totallyfake-access-token-not-real-1234';
 
   it('keeps config updates separate across sessions', () => {
@@ -58,26 +44,6 @@ describe('Debugger requests', () => {
 
   it('Should have default timeout.', () => {
     expect(createRequestConfig().connectionTimeoutMs).toEqual(DEFAULT_CONNECTION_TIMEOUT_MS);
-  });
-
-  describe('getRequestEnvVars()', () => {
-    it('should not include request specific properties if not set.', () => {
-      const envVars = getRequestEnvVars(createRequestConfig());
-      expect(envVars).toEqual(process.env);
-    });
-
-    it('Should include request specific properties if defined.', () => {
-      const envVars = getRequestEnvVars({
-        proxyUrl: testProxyUrl,
-        instanceUrl: testInstanceUrl,
-        accessToken: testAccessToken
-      });
-
-      expect(envVars[ENV_HTTP_PROXY]).toEqual(testProxyUrl);
-      expect(envVars[ENV_HTTPS_PROXY]).toEqual(testProxyUrl);
-      expect(envVars[ENV_SF_ORG_INSTANCE_URL]).toEqual(testInstanceUrl);
-      expect(envVars[ENV_SF_TARGET_ORG]).toEqual(testAccessToken);
-    });
   });
 
   describe('executeRequest()', () => {
