@@ -11,6 +11,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
 import { URI, Utils } from 'vscode-uri';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '../constants';
 
@@ -84,5 +85,5 @@ export const getIsvDebuggerCredentials = Effect.fn('getIsvDebuggerCredentials')(
       : yield* SfCipher.use(cipher =>
           cipher.decrypt({ field: SF_CONFIG_ISV_DEBUGGER_SID, ciphertext: sid.value.value })
         );
-  return Option.some({ instanceUrl: url.value.value, accessToken });
+  return Option.some({ instanceUrl: url.value.value, accessToken: Redacted.make(accessToken) });
 });

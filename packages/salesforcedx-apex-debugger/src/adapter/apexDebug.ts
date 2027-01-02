@@ -598,7 +598,7 @@ export class ApexDebug extends LoggingDebugSession {
           return this.sendResponse(response);
         }
         this.requestConfig.instanceUrl = credentials.value.instanceUrl;
-        this.requestConfig.accessToken = credentials.value.accessToken;
+        this.requestConfig.accessToken = Redacted.value(credentials.value.accessToken);
       } else {
         const session = await resolveOrg({ default: true }, args.salesforceProject).pipe(
           Effect.flatMap(org => Sessions.use(sessions => sessions.session(org))),
@@ -627,7 +627,12 @@ export class ApexDebug extends LoggingDebugSession {
       if (Option.isSome(credentials)) {
         const { instanceUrl, accessToken } = credentials.value;
         this.toolingSession = await runtime.runPromise(
-          Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
+          Sessions.use(sessions =>
+            sessions.sessionFromAccessToken({
+              instanceUrl: new URL(instanceUrl),
+              accessToken: Redacted.value(accessToken)
+            })
+          )
         );
       }
       const sessionId = await this.mySessionService
