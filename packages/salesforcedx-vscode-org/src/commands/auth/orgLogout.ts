@@ -85,9 +85,8 @@ export const orgLogoutAllCommand = Effect.fn('orgLogoutAllCommand')(
     // when there's no project.
     yield* api.v2.services.ProjectService.use(service => service.getSfProject());
 
-    const usernames = yield* selectOrgsForLogout();
     // Sequential: each CLI invocation writes shared auth, alias, and config files.
-    yield* Effect.forEach(usernames, removeAuth, { discard: true });
+    yield* selectOrgsForLogout().pipe(Effect.flatMap(Effect.forEach(removeAuth, { discard: true })));
     yield* updateConfigAndStateAggregatorsEffect();
   },
   // Cancellation is intentional; swallow it. All other errors surface to ErrorHandlerService.

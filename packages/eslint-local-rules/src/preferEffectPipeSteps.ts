@@ -5,8 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { AST_NODE_TYPES as Node, ASTUtils, TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES as Node, type TSESTree } from '@typescript-eslint/utils';
 import { RuleCreator } from '@typescript-eslint/utils/eslint-utils';
+import { isEffectImport } from './astUtils';
 
 const referenceRoot = (node: TSESTree.Node): string | undefined => {
   if (node.type === Node.Identifier) return node.name;
@@ -73,22 +74,7 @@ export const preferEffectPipeSteps = RuleCreator.withoutDocs({
       const [parameter] = callback.params;
       if (parameter.type !== Node.Identifier || countCalls(callback.body, parameter.name) < 2) return;
 
-      const effect = ASTUtils.findVariable(context.sourceCode.getScope(node), callee.object);
-      if (
-        effect?.defs.some(
-          definition =>
-            definition.type === TSESLint.Scope.DefinitionType.ImportBinding &&
-            definition.parent.type === Node.ImportDeclaration &&
-            definition.parent.importKind === 'value' &&
-            ((definition.parent.source.value === 'effect/Effect' &&
-              definition.node.type === Node.ImportNamespaceSpecifier) ||
-              (definition.parent.source.value === 'effect' &&
-                definition.node.type === Node.ImportSpecifier &&
-                definition.node.importKind === 'value' &&
-                definition.node.imported.type === Node.Identifier &&
-                definition.node.imported.name === 'Effect'))
-        )
-      ) {
+      if (isEffectImport(context.sourceCode.getScope(node))(callee.object)) {
         context.report({ node: callback, messageId: 'splitCalls' });
       }
     }
