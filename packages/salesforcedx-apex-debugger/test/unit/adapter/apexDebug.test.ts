@@ -27,8 +27,7 @@ import {
   ApexVariable,
   ApexVariableKind,
   type LaunchRequestArguments,
-  type SetExceptionBreakpointsArguments,
-  toCommaSeparatedString
+  type SetExceptionBreakpointsArguments
 } from '../../../src/adapter/apexDebug';
 import { type LineBreakpointsInTyperef } from '../../../src/breakpoints/lineBreakpoint';
 import { RunCommand } from '../../../src/commands/runCommand';
@@ -562,12 +561,18 @@ describe('Interactive debugger adapter - unit', () => {
       expect(sessionPrintToDebugSpy).toHaveBeenCalledTimes(3);
     });
 
-    it('Should return empty string with null launch array', () => {
-      expect(toCommaSeparatedString()).toBe('');
-    });
+    it('passes empty strings for omitted and empty launch filters', async () => {
+      vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
+      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
+      vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
+      vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
+      delete args.userIdFilter;
+      args.requestTypeFilter = [];
 
-    it('Should return empty string with empty launch array', () => {
-      expect(toCommaSeparatedString([])).toBe('');
+      await adapter.launchRequest(initializedResponse, args);
+
+      expect(sessionUserFilterSpy).toHaveBeenCalledWith('');
+      expect(sessionRequestFilterSpy).toHaveBeenCalledWith('');
     });
   });
 

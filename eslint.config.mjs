@@ -956,6 +956,7 @@ export default [
       'packages/opencode-decisions/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/playwright-vscode-ext/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-apex/**/*.{js,cjs,mjs,ts,cts,mts}',
+      'packages/salesforcedx-apex-debugger/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-aura-language-server/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-lightning-lsp-common/**/*.{js,cjs,mjs,ts,cts,mts}',
       'packages/salesforcedx-utils/**/*.{js,cjs,mjs,ts,cts,mts}',

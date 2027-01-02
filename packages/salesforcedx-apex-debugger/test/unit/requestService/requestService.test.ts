@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import { constant } from 'effect/Function';
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { gzipSync } from 'node:zlib';
@@ -13,7 +14,11 @@ import { createRequestConfig, executeRequest, type RequestConfig } from '../../.
 
 const testCommandUrl = 'this.is.a.test/location';
 const testRequestBody = '{"name":"Café"}';
+const getTestCommandUrl = constant(testCommandUrl);
+
 class TestCommand extends BaseCommand {
+  public getCommandUrl = getTestCommandUrl;
+
   constructor(
     queryString?: string,
     private readonly request?: string
@@ -21,9 +26,6 @@ class TestCommand extends BaseCommand {
     super(queryString);
   }
 
-  public getCommandUrl(): string {
-    return testCommandUrl;
-  }
   public getRequest(): string | undefined {
     return this.request;
   }
