@@ -10,6 +10,7 @@ import { type LogContext } from '../core/logContext';
 import { type DebugLogState } from './debugLogState';
 
 export class LogEntryState implements DebugLogState {
+  // eslint-disable-next-line class-methods-use-this -- DebugLogState requires handle; the log context supplies all state.
   public handle(logContext: LogContext): boolean {
     const logFileName = logContext.getLogFileName();
     logContext
