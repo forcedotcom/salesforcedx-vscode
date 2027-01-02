@@ -21,7 +21,7 @@ export const getHtml = async (
   const { baseStyleUri, tabulatorStyleUri, viewControllerUri, tabulatorUri, saveIconUri } = assets;
 
   const dataViewDistUri = Utils.joinPath(extensionUri, ...DATA_VIEW_PATH);
-  let html = await getSoqlRuntime().runPromise(
+  const html = await getSoqlRuntime().runPromise(
     Effect.gen(function* () {
       const api = yield* getServicesApi;
       return yield* api.v2.services.FsService.use(service =>
@@ -29,19 +29,11 @@ export const getHtml = async (
       );
     })
   );
-  /*
-  We need to replace the hrefs with webviewUris,
-  this will need to change once we need a standalone data view.
-   */
-  html = replaceCspMetaTag(html, webview);
-  html = html.replace('${tabulatorStyleUri}', tabulatorStyleUri.toString());
-  html = html.replace('${baseStyleUri}', baseStyleUri.toString());
-  html = html.replace('${tabulatorUri}', tabulatorUri.toString());
-  html = html.replace('${viewControllerUri}', viewControllerUri.toString());
-  // There are multiple buttons that require this icon
-  while (html.match(/\${iconSave}/)) {
-    html = html.replace('${iconSave}', saveIconUri.toString());
-  }
-
-  return html;
+  // Replace asset placeholders with webview URIs. Multiple buttons use the save icon.
+  return replaceCspMetaTag(html, webview)
+    .replace('${tabulatorStyleUri}', tabulatorStyleUri.toString())
+    .replace('${baseStyleUri}', baseStyleUri.toString())
+    .replace('${tabulatorUri}', tabulatorUri.toString())
+    .replace('${viewControllerUri}', viewControllerUri.toString())
+    .replaceAll('${iconSave}', saveIconUri.toString());
 };

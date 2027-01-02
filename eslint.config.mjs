@@ -853,8 +853,13 @@ export default [
       'packages/soql-builder-ui/src/domain.ts',
       'packages/soql-builder-ui/src/effect/**/*.ts',
       'packages/soql-builder-ui/src/testing/**/*.ts',
-      'packages/salesforcedx-vscode-soql/src/soql-builder-ui/lit/**/*.ts',
+      'packages/salesforcedx-vscode-soql/src/**/*.ts',
       '.github/actions/validate-issue/src/**/*.ts'
+    ],
+    // The separately built Builder webview already opts in for its Lit source.
+    ignores: [
+      'packages/salesforcedx-vscode-soql/src/soql-builder-ui/**',
+      '!packages/salesforcedx-vscode-soql/src/soql-builder-ui/lit/**/*.ts'
     ],
     rules: {
       'effect/no-import-from-barrel-package': ['error', { packageNames: ['effect'] }],

@@ -43,8 +43,7 @@ const stripTrailingExtension = (base: string, ext: string): string => {
 };
 
 const getExportFileStemFromDocument = (document: vscode.TextDocument, fileExtension: string): string => {
-  let stem = stripTrailingExtension(getDocumentName(document).trim(), fileExtension);
-  stem = stripTrailingExtension(stem, 'soql');
+  const stem = stripTrailingExtension(stripTrailingExtension(getDocumentName(document).trim(), fileExtension), 'soql');
   if (stem.length > 0) {
     return stem;
   }

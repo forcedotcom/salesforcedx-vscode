@@ -27,10 +27,11 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
     Layer.unwrap
   );
 
-let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;
+// eslint-disable-next-line functional/no-let -- VS Code supplies the context during activation, before the runtime is used.
+let allServicesLayer: ReturnType<typeof buildAllServicesLayer>;
 
 export const setAllServicesLayer = (layer: ReturnType<typeof buildAllServicesLayer>) => {
-  AllServicesLayer = layer;
+  allServicesLayer = layer;
 };
 
 /**
@@ -42,12 +43,16 @@ type SoqlRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Success<ReturnType<typeof buildAllServicesLayer>>,
   Layer.Error<ReturnType<typeof buildAllServicesLayer>>
 >;
-let _soqlRuntime: SoqlRuntime | undefined;
-export const getSoqlRuntime = (): SoqlRuntime => (_soqlRuntime ??= ManagedRuntime.make(AllServicesLayer));
+// eslint-disable-next-line functional/no-let -- The runtime is created on first use and cleared after disposal.
+let soqlRuntime: SoqlRuntime | undefined;
+export const getSoqlRuntime = (): SoqlRuntime => (soqlRuntime ??= ManagedRuntime.make(allServicesLayer));
 
 export const disposeSoqlRuntime = async (): Promise<void> => {
-  if (_soqlRuntime) {
-    await _soqlRuntime.dispose();
-    _soqlRuntime = undefined;
+  const runtime = soqlRuntime;
+  if (runtime) {
+    await runtime.dispose();
+    if (soqlRuntime === runtime) {
+      soqlRuntime = undefined;
+    }
   }
 };
