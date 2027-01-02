@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 
-import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { getErrorMessage, type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
 import { resolveOrg, type Session, Sessions } from '@salesforce/sf-core';
 import {
   DebugSession,
@@ -28,6 +28,7 @@ import {
 } from '@vscode/debugadapter';
 import { type DebugProtocol } from '@vscode/debugprotocol';
 import * as Arr from 'effect/Array';
+import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -36,6 +37,8 @@ import * as Option from 'effect/Option';
 import { isError, isNull, isTagged } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as os from 'node:os';
 import { URI, Utils } from 'vscode-uri';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
@@ -73,10 +76,6 @@ import { createRequestConfig, executeRequest } from '../requestService/requestSe
 import { type VscodeDebuggerMessage, VscodeDebuggerMessageType } from '../vscodeDebuggerMessage';
 import { type WorkspaceSettings } from '../workspaceSettings';
 
-// Below import has to be required for bundling
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const AsyncLock = require('async-lock');
-
 const TRACE_ALL = 'all';
 const TRACE_CATEGORY_VARIABLES = 'variables';
 const TRACE_CATEGORY_LAUNCH = 'launch';
@@ -85,6 +84,32 @@ const TRACE_CATEGORY_BREAKPOINTS = 'breakpoints';
 const TRACE_CATEGORY_STREAMINGAPI = 'streaming';
 
 const CONNECT_TYPE_ISV_DEBUGGER = 'ISV_DEBUGGER';
+
+class ApexDebuggerRequestError extends Schema.TaggedError<ApexDebuggerRequestError>()('ApexDebuggerRequestError', {
+  message: Schema.String,
+  cause: Schema.Unknown
+}) {}
+
+const withRequestPermit =
+  (semaphore: Semaphore.Semaphore, requestKey: string) =>
+  <A>(operation: () => Promise<A>): Promise<A> =>
+    semaphore.takeScoped(1).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(DEFAULT_LOCK_TIMEOUT_MS),
+        // Keep the timeout message that debugger clients already receive.
+        orElse: () => Effect.fail(new Cause.TimeoutError(`async-lock timed out in queue ${requestKey}`))
+      }),
+      Effect.andThen(
+        Effect.tryPromise({
+          try: operation,
+          catch: cause => new ApexDebuggerRequestError({ message: getErrorMessage(cause), cause })
+        })
+      ),
+      Effect.scoped,
+      // Preserve the original rejection for the debugger's Promise callers.
+      Effect.mapError(error => (isTagged(error, 'ApexDebuggerRequestError') ? error.cause : error)),
+      Effect.runPromise
+    );
 
 type TraceCategory = 'all' | 'variables' | 'launch' | 'protocol' | 'breakpoints' | 'streaming';
 
@@ -476,7 +501,9 @@ export class ApexDebug extends LoggingDebugSession {
   private trace: string[] | undefined;
   private traceAll = false;
 
-  private lock = new AsyncLock({ timeout: DEFAULT_LOCK_TIMEOUT_MS });
+  private readonly lineBreakpointSemaphores = new Map<string, Semaphore.Semaphore>();
+  private readonly exceptionBreakpointSemaphore = Semaphore.makeUnsafe(1);
+  private readonly stackTraceSemaphore = Semaphore.makeUnsafe(1);
 
   protected idleTimers: Fiber.Fiber<void, never>[] = [];
 
@@ -795,6 +822,16 @@ export class ApexDebug extends LoggingDebugSession {
     }
   }
 
+  private getLineBreakpointSemaphore(uri: string): Semaphore.Semaphore {
+    const existing = this.lineBreakpointSemaphores.get(uri);
+    if (existing) {
+      return existing;
+    }
+    const semaphore = Semaphore.makeUnsafe(1);
+    this.lineBreakpointSemaphores.set(uri, semaphore);
+    return semaphore;
+  }
+
   protected async setBreakPointsRequest(
     response: DebugProtocol.SetBreakpointsResponse,
     args: DebugProtocol.SetBreakpointsArguments
@@ -805,7 +842,10 @@ export class ApexDebug extends LoggingDebugSession {
       const unverifiedBreakpoints: number[] = [];
       let verifiedBreakpoints: Set<number> = new Set();
       try {
-        verifiedBreakpoints = await this.lock.acquire(`breakpoint-${uri}`, async () => {
+        verifiedBreakpoints = await withRequestPermit(
+          this.getLineBreakpointSemaphore(uri),
+          `breakpoint-${uri}`
+        )(async () => {
           this.log(TRACE_CATEGORY_BREAKPOINTS, `setBreakPointsRequest: uri=${uri}`);
           const sessionId = this.mySessionService.getSessionId();
           return sessionId
@@ -936,13 +976,15 @@ export class ApexDebug extends LoggingDebugSession {
 
     const requestId = this.requestThreads.get(args.threadId)!;
     try {
-      const stateResponse = await this.lock.acquire('stacktrace', async () => {
+      const stateResponse = await withRequestPermit(
+        this.stackTraceSemaphore,
+        'stacktrace'
+      )(async () => {
         this.log(
           TRACE_CATEGORY_VARIABLES,
           `stackTraceRequest: args threadId=${args.threadId} startFrame=${args.startFrame} levels=${args.levels}`
         );
-        const responseString = await executeRequest(this.requestConfig)(new StateCommand(requestId));
-        return responseString;
+        return executeRequest(this.requestConfig)(new StateCommand(requestId));
       });
       const stateRespObj: DebuggerResponse = JSON.parse(stateResponse);
       const clientFrames: StackFrame[] = [];
@@ -1001,7 +1043,10 @@ export class ApexDebug extends LoggingDebugSession {
         const requestArgs: SetExceptionBreakpointsArguments = args;
         if (requestArgs?.exceptionInfo) {
           try {
-            const reconciled = await this.lock.acquire('exception-breakpoint', async () => {
+            const reconciled = await withRequestPermit(
+              this.exceptionBreakpointSemaphore,
+              'exception-breakpoint'
+            )(async () => {
               const sessionId = this.mySessionService.getSessionId();
               if (!sessionId) {
                 return false;

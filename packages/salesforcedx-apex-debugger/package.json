@@ -20,12 +20,10 @@
     "@salesforce/vscode-i18n": "workspace:*",
     "@vscode/debugadapter": "1.68.0",
     "@vscode/debugprotocol": "1.68.0",
-    "async-lock": "1.4.1",
     "effect": "^4.2.2",
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@types/async-lock": "1.4.2",
     "@vscode/debugadapter-testsupport": "1.68.0"
   },
   "scripts": {

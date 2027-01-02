@@ -733,9 +733,6 @@ importers:
       '@vscode/debugprotocol':
         specifier: 1.68.0
         version: 1.68.0
-      async-lock:
-        specifier: 1.4.1
-        version: 1.4.1
       effect:
         specifier: ^4.2.2
         version: 4.2.2
@@ -743,9 +740,6 @@ importers:
         specifier: ^3.1.0
         version: 3.2.0
     devDependencies:
-      '@types/async-lock':
-        specifier: 1.4.2
-        version: 1.4.2
       '@vscode/debugadapter-testsupport':
         specifier: 1.68.0
         version: 1.68.0
@@ -4916,9 +4910,6 @@ packages:
 
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
-
-  '@types/async-lock@1.4.2':
-    resolution: {integrity: sha512-HlZ6Dcr205BmNhwkdXqrg2vkFMN2PluI7Lgr8In3B3wE5PiQHhjRqtW/lGdVU9gw+sM0JcIDx2AN+cW8oSWIcw==}
 
   '@types/babel-types@7.0.16':
     resolution: {integrity: sha512-5QXs9GBFTNTmilLlWBhnsprqpjfrotyrnzUdwDrywEL/DA4LuCWQT300BTOXA3Y9ngT9F2uvmCoIxI6z8DlJEA==}
@@ -14948,8 +14939,6 @@ snapshots:
     dependencies:
       tslib: 2.9.1
     optional: true
-
-  '@types/async-lock@1.4.2': {}
 
   '@types/babel-types@7.0.16': {}
 
