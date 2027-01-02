@@ -23,6 +23,7 @@ import * as Result from 'effect/Result';
 import * as String from 'effect/String';
 import * as path from 'node:path';
 import { type Connection, type DocumentUri } from 'vscode-languageserver';
+import type { URI } from 'vscode-uri';
 import { detectWorkspaceHelper } from './detectWorkspaceHelper';
 import { findFilesInPackageDirectories } from './packageDirectories';
 import { type Tag, type TagAttrs, createTag, createTagFromFile, getTagName } from './tag';
@@ -35,7 +36,7 @@ type ComponentIndexerAttributes = {
   workspaceRoot: NormalizedPath;
   fileSystemAccessor: LspFileSystemAccessor;
   workspaceType?: WorkspaceType;
-  packageDirectoryUris?: readonly string[];
+  packageDirectoryUris?: readonly URI[];
 };
 
 const AURA_DELIMITER = ':';

@@ -60,6 +60,7 @@ import {
   type FileEvent
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { URI } from 'vscode-uri';
 import { AuraDataProvider } from './auraDataProvider';
 import ComponentIndexer from './componentIndexer';
 import { TYPESCRIPT_SUPPORT_SETTING } from './constants';
@@ -150,7 +151,7 @@ export class LwcServer {
   /** Data bag used to call typing indexer functions on file-change events. Set after delayed init. */
   private typingIndexerData: TypingIndexerData | undefined;
   protected workspaceType: WorkspaceType;
-  private packageDirectoryUris?: readonly string[];
+  private packageDirectoryUris?: readonly URI[];
 
   constructor(
     connection: Connection,
@@ -190,7 +191,7 @@ export class LwcServer {
     const initializationOptions = decoded.success;
     this.workspaceFolders = workspaceFolders;
     this.workspaceType = initializationOptions?.workspaceType ?? 'UNKNOWN';
-    this.packageDirectoryUris = initializationOptions?.packageDirectoryUris;
+    this.packageDirectoryUris = initializationOptions?.packageDirectoryUris?.map(uri => URI.revive(uri));
 
     // Set workspace folder URIs first so the provider can convert paths to the client's scheme (e.g. memfs:// in browser).
     // Without this, fileExists/getFileStat send file:// URIs and the client cannot find files in memfs.
@@ -208,12 +209,10 @@ export class LwcServer {
     this.documents.onDidSave(changeEvent => this.onDidSave(changeEvent));
 
     // Create context but don't initialize yet - wait for files to be loaded via onDidOpen
-    this.context = new LWCWorkspaceContext(
-      this.workspaceRoots,
-      this.fileSystemAccessor,
-      this.connection,
-      initializationOptions
-    );
+    this.context = new LWCWorkspaceContext(this.workspaceRoots, this.fileSystemAccessor, this.connection, {
+      sfdxTypingsDir: initializationOptions?.sfdxTypingsDir,
+      packageDirectoryUris: this.packageDirectoryUris
+    });
 
     // Return capabilities immediately so the client sends the Initialize response and attaches
     // workspace/readFile and workspace/stat handlers. Defer performDelayedInitialization to the next tick

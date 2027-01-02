@@ -4,6 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { WorkspaceType } from './shared';
 
@@ -70,14 +71,24 @@ export type { PackageJson } from './types/packageJson';
  */
 export const LWC_SERVER_READY_NOTIFICATION = 'custom/lwcServerReady';
 
+// vscode-uri omits empty components in toJSON(), but its revive() signature requires them.
+const UriComponent = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed('')));
+const UriComponentsSchema = Schema.Struct({
+  scheme: Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z\d+.-]*$/)),
+  authority: UriComponent,
+  path: UriComponent,
+  query: UriComponent,
+  fragment: UriComponent
+});
+
 export const LwcInitializationOptions = Schema.Struct({
   workspaceType: WorkspaceType,
   /** URI of the extension's bundled SFDX typings directory. */
   sfdxTypingsDir: Schema.optional(Schema.String),
-  /** Package directory URI strings. Omitted when project data is unavailable. */
-  packageDirectoryUris: Schema.String.pipe(Schema.Array, Schema.optional)
+  /** Package directory URI components. Omitted when project data is unavailable. */
+  packageDirectoryUris: UriComponentsSchema.pipe(Schema.Array, Schema.optional)
 });
-export type LwcInitializationOptions = typeof LwcInitializationOptions.Type;
+export type LwcInitializationOptions = typeof LwcInitializationOptions.Encoded;
 
 /**
  * Custom LSP notification sent by the Aura server when delayed initialization

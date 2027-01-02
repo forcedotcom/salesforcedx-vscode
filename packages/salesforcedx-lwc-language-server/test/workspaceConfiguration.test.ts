@@ -75,7 +75,7 @@ const registeredPackages = {
   'utils/meta/lwc/tools/tools.js': '',
   'unregistered/lwc/stray/stray.js': ''
 };
-const packageDirectoryUris = ['force-app', 'utils'].map(directory => URI.file(workspacePath(directory)).toString());
+const packageDirectoryUris = ['force-app', 'utils'].map(directory => URI.file(workspacePath(directory)));
 
 describe('LWCWorkspaceContext workspace configuration', () => {
   it('creates and merges SFDX jsconfig files, preserves .forceignore, and copies typings', async () => {

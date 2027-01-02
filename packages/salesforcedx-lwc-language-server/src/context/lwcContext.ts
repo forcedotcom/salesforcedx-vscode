@@ -30,6 +30,7 @@ import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import { type Connection } from 'vscode-languageserver';
 import { type TextDocument } from 'vscode-languageserver-textdocument';
+import type { URI } from 'vscode-uri';
 import { nls } from '../messages';
 import { findFilesInPackageDirectories } from '../packageDirectories';
 import { jsconfigCore } from '../resources/core/jsconfigCore';
@@ -204,7 +205,9 @@ export class LWCWorkspaceContext {
     workspaceRoots: NormalizedPath[] | NormalizedPath,
     private readonly fileSystemAccessor: WorkspaceContextFileSystem,
     connection?: Connection,
-    private readonly options?: Pick<LwcInitializationOptions, 'sfdxTypingsDir' | 'packageDirectoryUris'>
+    private readonly options?: Pick<LwcInitializationOptions, 'sfdxTypingsDir'> & {
+      packageDirectoryUris?: readonly URI[];
+    }
   ) {
     this.workspaceRoots = Arr.ensure(workspaceRoots);
 

@@ -396,7 +396,7 @@ describe('lwcServerNode', () => {
       ],
       initializationOptions: {
         workspaceType: 'SFDX',
-        packageDirectoryUris: sfdxPackageDirectoryUris
+        packageDirectoryUris: sfdxPackageDirectoryUris.map(packageUri => packageUri.toJSON())
       }
     };
 
@@ -419,17 +419,20 @@ describe('lwcServerNode', () => {
       expect(result).toHaveProperty('message', expect.stringContaining('workspaceFolders'));
     });
 
-    it.each([{ packageDirectoryUris: 'memfs:/project/force-app' }, { packageDirectoryUris: [42] }])(
-      'rejects invalid package directory URIs: $packageDirectoryUris',
-      ({ packageDirectoryUris }) => {
-        const result = server.onInitialize({
-          ...initializeParams,
-          initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris }
-        });
-        expect(result).toMatchObject({ code: ErrorCodes.InvalidParams });
-        expect(result).toHaveProperty('message', expect.stringContaining('packageDirectoryUris'));
-      }
-    );
+    it.each([
+      { packageDirectoryUris: 'memfs:/project/force-app' },
+      { packageDirectoryUris: ['memfs:/project/force-app'] },
+      { packageDirectoryUris: [{ path: '/project/force-app' }] },
+      { packageDirectoryUris: [{ scheme: '', path: '/project/force-app' }] },
+      { packageDirectoryUris: [{ scheme: 'memfs', path: 42 }] }
+    ])('rejects invalid package directory URIs: $packageDirectoryUris', ({ packageDirectoryUris }) => {
+      const result = server.onInitialize({
+        ...initializeParams,
+        initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris }
+      });
+      expect(result).toMatchObject({ code: ErrorCodes.InvalidParams });
+      expect(result).toHaveProperty('message', expect.stringContaining('packageDirectoryUris'));
+    });
 
     describe('#onCompletion', () => {
       beforeEach(() => {
@@ -1181,7 +1184,10 @@ describe('lwcServerNode', () => {
       rootUri: '',
       capabilities: {},
       workspaceFolders: [{ uri: URI.file(SFDX_WORKSPACE_ROOT).toString(), name: SFDX_WORKSPACE_ROOT }],
-      initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris: sfdxPackageDirectoryUris }
+      initializationOptions: {
+        workspaceType: 'SFDX',
+        packageDirectoryUris: sfdxPackageDirectoryUris.map(packageUri => packageUri.toJSON())
+      }
     };
 
     it('refreshes the component index when an LWC root directory is created', async () => {

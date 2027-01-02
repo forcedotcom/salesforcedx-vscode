@@ -12,6 +12,7 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Match from 'effect/Match';
 import * as path from 'node:path';
+import type { URI } from 'vscode-uri';
 import { findFilesInPackageDirectories } from './packageDirectories';
 import { fromMeta, declarationsFromCustomLabels, getDeclaration } from './typing';
 
@@ -29,7 +30,7 @@ export type TypingIndexerData = {
   typingsBaseDir: NormalizedPath;
   projectType: WorkspaceType;
   fileSystemAccessor: LspFileSystemAccessor;
-  packageDirectoryUris?: readonly string[];
+  packageDirectoryUris?: readonly URI[];
 };
 
 export const diffItems = (items: string[], compareItems: string[]): string[] => {

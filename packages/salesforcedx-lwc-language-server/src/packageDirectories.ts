@@ -6,14 +6,15 @@
  */
 import type { LspFileSystemAccessor, NormalizedPath } from '@salesforce/salesforcedx-lightning-lsp-common';
 import * as Arr from 'effect/Array';
+import type { URI } from 'vscode-uri';
 
 export const findFilesInPackageDirectories = async (
   fileSystemAccessor: Pick<LspFileSystemAccessor, 'findFilesWithGlobAsync'>,
-  packageDirectoryUris: readonly string[],
-  pattern: string
+  packageDirectoryUris: readonly URI[],
+  globPattern: string
 ): Promise<NormalizedPath[]> => {
   const results = await Promise.all(
-    packageDirectoryUris.map(uri => fileSystemAccessor.findFilesWithGlobAsync(pattern, uri))
+    packageDirectoryUris.map(uri => fileSystemAccessor.findFilesWithGlobAsync(globPattern, uri.toString()))
   );
   return Arr.dedupe(results.flat());
 };

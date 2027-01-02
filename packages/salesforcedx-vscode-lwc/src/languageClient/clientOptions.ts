@@ -83,7 +83,7 @@ export const getBaseClientOptions = (
   },
   initializationOptions: {
     ...initializationOptions,
-    packageDirectoryUris: packageDirectoryUris?.map(uri => uri.toString())
+    packageDirectoryUris: packageDirectoryUris?.map(uri => uri.toJSON())
   } satisfies LwcInitializationOptions,
   uriConverters: sharedUriConverters
 });

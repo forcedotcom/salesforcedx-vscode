@@ -41,7 +41,7 @@ import { getTagName } from '../src/tag';
 const withServer = async (
   root: URI,
   files: Map<string, string>,
-  packageDirectoryUris: readonly string[] | undefined,
+  packageDirectoryUris: readonly URI[] | undefined,
   verify: (server: LwcServer) => Promise<void> | void
 ) => {
   const toServer = new PassThrough();
@@ -86,7 +86,10 @@ const withServer = async (
       rootUri: null,
       capabilities: { workspace: { configuration: true } },
       workspaceFolders: [{ name: 'project', uri: root.toString() }],
-      initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris } satisfies LwcInitializationOptions
+      initializationOptions: {
+        workspaceType: 'SFDX',
+        packageDirectoryUris: packageDirectoryUris?.map(uri => uri.toJSON())
+      } satisfies LwcInitializationOptions
     });
     await client.sendNotification(InitializedNotification.type, {});
     await ready.promise;
@@ -122,31 +125,36 @@ it.each([URI.file('/project'), URI.parse('memfs:/project')])('uses the supplied 
   const tsconfigPath = uri('.sfdx/tsconfig.sfdx.json');
   const indexPath = uri('.sfdx/indexes/lwc/custom-components.json');
 
-  await withServer(root, files, [uri('force-app'), uri('shared sources')], async server => {
-    expect(server.componentIndexer.getCustomData().map(getTagName).toSorted()).toEqual(['first', 'second']);
-    expect(files.get(tsconfigPath)).toContain('"c/tsOnly"');
-    expect(files.get(tsconfigPath)).toContain('/shared sources/lwc/tsOnly/tsOnly');
-    expect(files.get(tsconfigPath)).not.toContain('"c/stray"');
-    expect(files.has(uri('shared sources/lwc/jsconfig.json'))).toBe(true);
-    expect(files.has(uri('shared sources/lwc/tsconfig.json'))).toBe(true);
-    expect(files.has(uri('unregistered/lwc/jsconfig.json'))).toBe(false);
-    expect(files.get(uri(typings, 'first.resource.d.ts'))).toContain('@salesforce/resourceUrl/first');
-    expect(files.get(uri(typings, 'second.resource.d.ts'))).toContain('@salesforce/resourceUrl/second');
-    expect(files.has(uri(typings, 'stray.resource.d.ts'))).toBe(false);
-    expect(files.get(labelsPath)).toContain('@salesforce/label/c.first');
-    expect(files.get(labelsPath)).toContain('@salesforce/label/c.second');
-    expect(files.get(labelsPath)).not.toContain('@salesforce/label/c.stray');
+  await withServer(
+    root,
+    files,
+    [Utils.joinPath(root, 'force-app'), Utils.joinPath(root, 'shared sources')],
+    async server => {
+      expect(server.componentIndexer.getCustomData().map(getTagName).toSorted()).toEqual(['first', 'second']);
+      expect(files.get(tsconfigPath)).toContain('"c/tsOnly"');
+      expect(files.get(tsconfigPath)).toContain('/shared sources/lwc/tsOnly/tsOnly');
+      expect(files.get(tsconfigPath)).not.toContain('"c/stray"');
+      expect(files.has(uri('shared sources/lwc/jsconfig.json'))).toBe(true);
+      expect(files.has(uri('shared sources/lwc/tsconfig.json'))).toBe(true);
+      expect(files.has(uri('unregistered/lwc/jsconfig.json'))).toBe(false);
+      expect(files.get(uri(typings, 'first.resource.d.ts'))).toContain('@salesforce/resourceUrl/first');
+      expect(files.get(uri(typings, 'second.resource.d.ts'))).toContain('@salesforce/resourceUrl/second');
+      expect(files.has(uri(typings, 'stray.resource.d.ts'))).toBe(false);
+      expect(files.get(labelsPath)).toContain('@salesforce/label/c.first');
+      expect(files.get(labelsPath)).toContain('@salesforce/label/c.second');
+      expect(files.get(labelsPath)).not.toContain('@salesforce/label/c.stray');
 
-    const diagnostics = vi.spyOn(server.connection, 'sendDiagnostics');
-    const document = (directory: string, name: string) =>
-      TextDocument.create(uri(directory, 'lwc', name, `${name}.html`), 'html', 1, '<template></template>');
-    await server.onDidChangeContent({ document: document('shared sources', 'second') });
-    await server.onDidChangeContent({ document: document('unregistered', 'stray') });
-    expect(diagnostics).toHaveBeenCalledExactlyOnceWith({
-      uri: uri('shared sources/lwc/second/second.html'),
-      diagnostics: []
-    });
-  });
+      const diagnostics = vi.spyOn(server.connection, 'sendDiagnostics');
+      const document = (directory: string, name: string) =>
+        TextDocument.create(uri(directory, 'lwc', name, `${name}.html`), 'html', 1, '<template></template>');
+      await server.onDidChangeContent({ document: document('shared sources', 'second') });
+      await server.onDidChangeContent({ document: document('unregistered', 'stray') });
+      expect(diagnostics).toHaveBeenCalledExactlyOnceWith({
+        uri: uri('shared sources/lwc/second/second.html'),
+        diagnostics: []
+      });
+    }
+  );
 
   await withServer(root, files, undefined, () => {
     expect(files.get(indexPath)).toContain('second.js');

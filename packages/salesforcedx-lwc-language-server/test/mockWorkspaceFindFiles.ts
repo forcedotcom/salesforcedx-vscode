@@ -20,7 +20,7 @@ import * as path from 'node:path';
 import { URI, Utils } from 'vscode-uri';
 
 export const sfdxPackageDirectoryUris = ['force-app', 'utils', 'registered-empty-folder'].map(directory =>
-  Utils.joinPath(URI.file(SFDX_WORKSPACE_ROOT), directory).toString()
+  Utils.joinPath(URI.file(SFDX_WORKSPACE_ROOT), directory)
 );
 
 /** Simulates the client's workspace/findFiles request using workspace fixture paths. */

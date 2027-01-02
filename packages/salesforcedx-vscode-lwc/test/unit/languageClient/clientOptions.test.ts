@@ -118,7 +118,7 @@ describe('clientOptions', () => {
         expect(options.initializationOptions).toEqual({
           workspaceType: 'SFDX',
           sfdxTypingsDir: '/path/to/typings',
-          packageDirectoryUris: packageUris.map(uri => uri.toString())
+          packageDirectoryUris: packageUris.map(uri => uri.toJSON())
         });
         expect(relativePatternMock.mock.calls).toHaveLength(18);
         packageUris.forEach(packageUri => {
