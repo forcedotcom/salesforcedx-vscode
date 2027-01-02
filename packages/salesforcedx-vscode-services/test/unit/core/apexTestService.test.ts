@@ -241,9 +241,8 @@ describe('ApexTestService', () => {
       });
 
       expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
-        _tag: 'ApexToolingMutationError',
-        operation: 'buildSuite',
-        message: 'Tooling buildSuite returned errors: Create rejected'
+        _tag: 'RecordRejectedError',
+        message: 'Create rejected'
       });
       expect(requestPost.mock.calls.map(([endpoint]) => endpoint)).toEqual([path]);
     });
@@ -253,9 +252,7 @@ describe('ApexTestService', () => {
       requestPost.mockResolvedValue({ success: true, id: classId, errors: [] });
 
       expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
-        _tag: 'ApexResponseDecodeError',
-        operation: 'buildSuite',
-        message: 'Invalid Tooling mutation response'
+        _tag: 'SchemaError'
       });
       expect(requestPost).toHaveBeenCalledExactlyOnceWith(suitePath, { TestSuiteName: suiteName });
     });
@@ -275,8 +272,7 @@ describe('ApexTestService', () => {
       });
 
       expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
-        _tag: 'ApexOperationError',
-        operation: 'buildSuite',
+        _tag: 'InactiveOrgOperationError',
         message: 'Target org changed'
       });
       expect(requestPost).not.toHaveBeenCalled();
@@ -295,8 +291,7 @@ describe('ApexTestService', () => {
       });
 
       expect(await Effect.runPromise(service.buildSuite(suiteName, classes).pipe(Effect.flip))).toMatchObject({
-        _tag: 'ApexOperationError',
-        operation: 'buildSuite',
+        _tag: 'InactiveOrgOperationError',
         message: 'Target org changed'
       });
       expect(requestPost).toHaveBeenCalledExactlyOnceWith(membershipPath, {

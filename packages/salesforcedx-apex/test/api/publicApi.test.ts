@@ -90,7 +90,6 @@ describe('@salesforce/apex-node public API', () => {
       'ApexTestResultId',
       'ApexTestSetupDataSchema',
       'ApexTestSuiteId',
-      'ApexToolingMutationError',
       'ApexTriggerId',
       'AsyncTestOptionsSchema',
       'AsyncTestProgressSchema',

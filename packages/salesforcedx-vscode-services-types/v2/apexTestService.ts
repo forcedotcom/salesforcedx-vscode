@@ -5,7 +5,8 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ConnectionError } from './connectionService.js';
-import type { FsServiceError } from './errors.js';
+import type { FsServiceError, InactiveOrgOperationError } from './errors.js';
+import type { RecordError } from './recordService.js';
 import type * as Apex from '@salesforce/apex-node/effect';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
@@ -19,7 +20,7 @@ type Connected<F> = F extends (connection: never, ...args: infer A) => Effect.Ef
 type Run = Effect.Success<ReturnType<typeof Apex.runTestAsynchronous>>;
 type Snapshot = Effect.Success<ReturnType<typeof Apex.readAsyncTestResults>>;
 type RunEvent = Stream.Success<Run['stream']>;
-type SuiteBuildError = Apex.ApexOperationError | Apex.ApexResponseDecodeError | Apex.ApexToolingMutationError;
+type SuiteBuildError = Apex.ApexOperationError | Apex.ApexResponseDecodeError | RecordError | InactiveOrgOperationError;
 
 export class ApexTestService extends Context.Service<
   ApexTestService,

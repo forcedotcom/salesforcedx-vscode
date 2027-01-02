@@ -9,8 +9,6 @@ import {
   buildAsyncPayload,
   buildSyncPayload,
   ApexOperationError,
-  ApexResponseDecodeError,
-  ApexToolingMutationError,
   AsyncTestOptionsSchema,
   formatHumanReport,
   FileOutput,
@@ -46,35 +44,13 @@ import { type URI } from 'vscode-uri';
 import { ConnectionHost } from './connectionHost.js';
 import { makePreventOrgChangesWithConnection } from './targetOrgGuard.js';
 
-const invalidMutationResponse = (cause: Schema.SchemaError) =>
-  new ApexResponseDecodeError({
-    operation: 'buildSuite',
-    message: 'Invalid Tooling mutation response',
-    cause: cause.message
-  });
-
 const buildSuiteWithRecordService = (recordService: RecordService['Service']) => {
   const createSuiteRecord = (options: Omit<Parameters<typeof recordService.create>[0], 'tooling'>) =>
-    recordService.create({ ...options, tooling: true }).pipe(
-      Effect.catchTags({
-        RecordRequestError: ({ message }) =>
-          Effect.fail(new ApexOperationError({ operation: 'buildSuite', message, cause: message })),
-        RecordRejectedError: ({ message }) =>
-          Effect.fail(
-            new ApexToolingMutationError({
-              operation: 'buildSuite',
-              message: `Tooling buildSuite returned errors: ${message}`
-            })
-          ),
-        SchemaError: error => error.pipe(invalidMutationResponse, Effect.fail)
-      })
-    );
+    recordService.create({ ...options, tooling: true });
 
   const createSuite = (connection: Connection, suiteName: string) =>
     createSuiteRecord({ connection, sObject: 'ApexTestSuite', fields: { TestSuiteName: suiteName } }).pipe(
-      Effect.flatMap(({ id }) =>
-        Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(Effect.mapError(invalidMutationResponse))
-      )
+      Effect.flatMap(({ id }) => Schema.decodeUnknownEffect(ApexTestSuiteId)(id))
     );
 
   const updateSuiteMembership = Effect.fn('ApexTestService.buildSuite.updateMembership')(function* (
@@ -190,11 +166,7 @@ export const ApexTestServiceLayer = Layer.effect(
       buildSuite: Effect.fn('ApexTestService.buildSuite')((suiteName: string, classes: readonly string[]) =>
         preventOrgChanges(connection => buildSuite(connection, suiteName, classes)).pipe(
           Effect.provideService(ConnectionService, connectionService),
-          Effect.provideService(TargetOrgRef, orgRef),
-          // Keep the existing public error union while surfacing the org-change message.
-          Effect.catchTag('InactiveOrgOperationError', ({ message }) =>
-            Effect.fail(new ApexOperationError({ operation: 'buildSuite', message }))
-          )
+          Effect.provideService(TargetOrgRef, orgRef)
         )
       ),
       runTestAsynchronous: Effect.fn('ApexTestService.runTestAsynchronous')(function* (

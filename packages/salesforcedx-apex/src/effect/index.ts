@@ -53,10 +53,10 @@ export {
   ApexOperationError,
   ApexRequestError,
   ApexResponseDecodeError,
-  ApexToolingMutationError,
   InvalidSessionError
 } from './schema/errors.js';
 export { ApexCompileError, ApexRuntimeError, ApexReportError, causeMessage } from './errors.js';
+export type { ApexToolingMutationError } from './schema/errors.js';
 export { FileOutput, FileOutputError, PartialResultFilesError } from './fileOutput.js';
 export { FileOutputLayer } from './nodeFileOutput.js';
 export { writeResultFiles } from './writeResultFiles.js';
