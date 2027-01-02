@@ -61,17 +61,16 @@ const createLanguageClientEffect = (
   extUri: URI,
   initOptions: LwcClientInitializationOptions,
   fsService: SalesforceVSCodeServicesApiV2['v2']['services']['FsService']['Service'],
-  packageDirectoryUris?: URI[]
+  packageDirectoryUris?: readonly URI[]
 ) =>
   Effect.tryPromise({
     try: () => {
       const runPromise = getRuntime().runPromise;
-      return createLanguageClient(
-        extUri,
-        initOptions,
-        (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
+      return createLanguageClient(extUri, {
+        initializationOptions: initOptions,
+        writeFile: (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
         packageDirectoryUris
-      );
+      });
     },
     catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
   });
