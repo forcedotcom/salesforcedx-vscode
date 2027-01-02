@@ -285,6 +285,45 @@ describe('coverage Effect API', () => {
     });
   });
 
+  it('skips aggregate rows whose class or trigger was deleted', async () => {
+    const query = vi.fn().mockResolvedValue(page([{ ...record, ApexClassOrTrigger: null }, record]));
+
+    const result = await Effect.runPromise(getAggregateCodeCoverage(makeConnection(query), new Set()));
+
+    expect(result.codeCoverageResults.map(item => item.name)).toEqual(['CoveredClass']);
+    expect(result.coveredLines).toBe(2);
+    expect(result.totalLines).toBe(3);
+  });
+
+  it('skips per-test rows whose class or trigger was deleted', async () => {
+    const query = vi.fn().mockResolvedValue(page([{ ...record, ApexClassOrTrigger: null }, record]));
+
+    const result = await Effect.runPromise(getPerClassCodeCoverage(makeConnection(query), new Set([testClassId])));
+
+    expect(result.get(`${testClassId}-coversClass`)?.map(item => item.apexClassOrTriggerName)).toEqual([
+      'CoveredClass'
+    ]);
+  });
+
+  it('still rejects rows that leave out ApexClassOrTrigger', async () => {
+    const query = vi.fn().mockResolvedValue(page([{ ...record, ApexClassOrTrigger: undefined }]));
+
+    await expect(
+      Effect.runPromise(getAggregateCodeCoverage(makeConnection(query), new Set()).pipe(Effect.flip))
+    ).resolves.toMatchObject({ _tag: 'ApexResponseDecodeError' });
+  });
+
+  it.each([undefined, null, { done: true, totalSize: 1, records: 'not an array' }])(
+    'reports a malformed page as a decode error: %j',
+    async response => {
+      const query = vi.fn().mockResolvedValue(response);
+
+      await expect(
+        Effect.runPromise(getAggregateCodeCoverage(makeConnection(query), new Set()).pipe(Effect.flip))
+      ).resolves.toMatchObject({ _tag: 'ApexResponseDecodeError', operation: 'getAggregateCodeCoverage' });
+    }
+  );
+
   it('returns zero totals for an empty aggregate table', async () => {
     await expect(
       Effect.runPromise(getAggregateCodeCoverage(makeConnection(vi.fn().mockResolvedValue(page([]))), new Set()))
