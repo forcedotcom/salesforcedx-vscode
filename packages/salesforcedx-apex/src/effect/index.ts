@@ -53,10 +53,10 @@ export {
   ApexOperationError,
   ApexRequestError,
   ApexResponseDecodeError,
+  ApexToolingMutationError,
   InvalidSessionError
 } from './schema/errors.js';
 export { ApexCompileError, ApexRuntimeError, ApexReportError, causeMessage } from './errors.js';
-export type { ApexToolingMutationError } from './schema/errors.js';
 export { FileOutput, FileOutputError, PartialResultFilesError } from './fileOutput.js';
 export { FileOutputLayer } from './nodeFileOutput.js';
 export { writeResultFiles } from './writeResultFiles.js';
@@ -85,7 +85,14 @@ export { BuildSyncPayloadOptionsSchema, BuildAsyncPayloadOptionsSchema } from '.
 export { buildSyncPayload, buildAsyncPayload } from './testPayloads.js';
 export type { BuildSyncPayloadOptions, BuildAsyncPayloadOptions } from './schema/testPayloads.js';
 export { TestSuiteSchema, TestSuiteMembershipSchema } from './schema/testSuites.js';
-export { retrieveAllSuites, retrieveSuiteId, getTestsInSuite, buildSuite } from './testSuites.js';
+export {
+  ApexTestSuiteWrites,
+  retrieveAllSuites,
+  retrieveSuiteId,
+  getTestsInSuite,
+  buildSuite,
+  buildSuiteWith
+} from './testSuites.js';
 export type { TestSuite, TestSuiteMembership } from './schema/testSuites.js';
 export { createRecord, deleteRecord, updateRecord } from './records.js';
 export {

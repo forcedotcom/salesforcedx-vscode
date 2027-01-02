@@ -13,15 +13,15 @@ import {
   type ApexClassId
 } from '@salesforce/effect-schemas/ids';
 import * as Array from 'effect/Array';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
-import * as Schema from 'effect/Schema';
 import { messages } from '../i18n/i18n.js';
 import { createRecord, queryRecords } from './records.js';
-import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
+import { ApexOperationError } from './schema/errors.js';
 import { TestSuiteMembershipSchema } from './schema/testSuites.js';
 import {
   ApexClassIdQueryResponseSchema,
@@ -67,6 +67,23 @@ export const getTestsInSuite = Effect.fn('Apex.getTestsInSuite')(function* (
   });
 });
 
+type SuiteWriteError = Effect.Error<ReturnType<typeof createRecord>>;
+
+export class ApexTestSuiteWrites extends Context.Service<
+  ApexTestSuiteWrites,
+  {
+    readonly createSuite: (
+      connection: Connection,
+      suiteName: string
+    ) => Effect.Effect<ApexTestSuiteIdType, SuiteWriteError>;
+    readonly createMembership: (
+      connection: Connection,
+      suiteId: ApexTestSuiteIdType,
+      classId: ApexClassId
+    ) => Effect.Effect<void, SuiteWriteError>;
+  }
+>()('@salesforce/apex-node/ApexTestSuiteWrites') {}
+
 const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(function* (
   connection: Connection,
   suiteId: ApexTestSuiteIdType,
@@ -81,21 +98,12 @@ const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(func
     return;
   }
   yield* Effect.annotateCurrentSpan({ ...annotations, membership: 'creating' });
-  yield* createRecord({
-    connection,
-    operation: 'buildSuite',
-    type: 'TestSuiteMembership',
-    idSchema: SalesforceId,
-    fields: {
-      ApexClassId: classId,
-      ApexTestSuiteId: suiteId
-    }
-  }).pipe(Effect.asVoid);
+  yield* ApexTestSuiteWrites.use(writes => writes.createMembership(connection, suiteId, classId));
   yield* Effect.annotateCurrentSpan({ membership: 'added' });
 });
 
-/** Creates or extends a suite, leaving existing membership intact. */
-export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
+/** Creates or extends a suite using the ApexTestSuiteWrites service. */
+export const buildSuiteWith = Effect.fn('Apex.buildSuite')(function* (
   connection: Connection,
   suiteName: string,
   testClasses: readonly string[]
@@ -103,28 +111,9 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
   const suiteId = yield* retrieveSuiteId(connection, suiteName).pipe(
     Effect.flatMap(
       Option.match({
-        onNone: () =>
-          createRecord({
-            connection,
-            operation: 'buildSuite',
-            type: 'ApexTestSuite',
-            idSchema: ApexTestSuiteId,
-            fields: { TestSuiteName: suiteName }
-          }).pipe(Effect.map(record => record.id)),
+        onNone: () => ApexTestSuiteWrites.use(writes => writes.createSuite(connection, suiteName)),
         onSome: Effect.succeed
       })
-    ),
-    Effect.flatMap(id =>
-      Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(
-        Effect.mapError(
-          cause =>
-            new ApexResponseDecodeError({
-              operation: 'buildSuite',
-              message: 'Invalid suite id',
-              cause: cause.message
-            })
-        )
-      )
     )
   );
   const [members, classes] = yield* Effect.all(
@@ -132,20 +121,42 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
     { concurrency: 'unbounded' }
   );
   const memberClassIds = HashSet.fromIterable(members.map(member => member.ApexClassId));
+  const resolvedClasses = Array.dedupeWith(
+    classes.map((classId, index) => ({ classId, className: testClasses[index] })),
+    (left, right) => left.classId === right.classId
+  );
   yield* Effect.forEach(
-    classes,
-    (classId, index) =>
-      updateSuiteMembership(
-        connection,
-        suiteId,
-        suiteName,
-        classId,
-        testClasses[index],
-        HashSet.has(memberClassIds, classId)
-      ),
-    { concurrency: 'unbounded', discard: true }
+    resolvedClasses,
+    ({ classId, className }) =>
+      updateSuiteMembership(connection, suiteId, suiteName, classId, className, HashSet.has(memberClassIds, classId)),
+    { discard: true }
   );
 });
+
+const toolingSuiteWrites = ApexTestSuiteWrites.of({
+  createSuite: (connection, suiteName) =>
+    createRecord({
+      connection,
+      operation: 'buildSuite',
+      type: 'ApexTestSuite',
+      idSchema: ApexTestSuiteId,
+      fields: { TestSuiteName: suiteName }
+    }).pipe(Effect.map(record => record.id)),
+  createMembership: (connection, suiteId, classId) =>
+    createRecord({
+      connection,
+      operation: 'buildSuite',
+      type: 'TestSuiteMembership',
+      idSchema: SalesforceId,
+      fields: { ApexClassId: classId, ApexTestSuiteId: suiteId }
+    }).pipe(Effect.asVoid)
+});
+
+/** Creates or extends a suite, leaving existing membership intact. */
+export const buildSuite = (connection: Connection, suiteName: string, testClasses: readonly string[]) =>
+  buildSuiteWith(connection, suiteName, testClasses).pipe(
+    Effect.provideService(ApexTestSuiteWrites, toolingSuiteWrites)
+  );
 
 /** Resolves unpackaged names and namespace-qualified class names for suite membership. */
 export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (

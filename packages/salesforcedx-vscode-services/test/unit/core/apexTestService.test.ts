@@ -5,24 +5,38 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
-import { ApexTestService, ConnectionService, FsService } from '@salesforce/vscode-services/v2';
-import { ApexTestServiceLayer } from '../../../src/core/apexTestService';
 import type { Connection } from '@salesforce/core';
+import {
+  ApexTestService,
+  ConnectionService,
+  FsService,
+  OrgId,
+  TargetOrgRef,
+  type DefaultOrgInfo
+} from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as TestClock from 'effect/testing/TestClock';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { URI } from 'vscode-uri';
+import { ApexTestServiceLayer } from '../../../src/core/apexTestService';
+import { ConnectionHost } from '../../../src/core/connectionHost';
+import { RecordServiceLayer } from '../../../src/core/recordService';
 
 const testRunId = '7073t000061uwZI';
 const classId = '01p3t0000000001';
 const queueId = '7093t0000000001';
+const orgId = OrgId.make('00D000000000001');
+const otherOrgId = OrgId.make('00D000000000002');
+const suiteId = '05F000000000001';
+const suitePath = '/tooling/sobjects/ApexTestSuite';
+const membershipPath = '/tooling/sobjects/TestSuiteMembership';
 const page = (records: unknown[]) => ({ records, totalSize: records.length, done: true });
 
 const makeService = async (
@@ -100,15 +114,18 @@ const makeService = async (
   });
   const update = vi.fn().mockResolvedValue([{ success: true }]);
   const request = vi.fn().mockResolvedValue(testRunId);
+  const requestPost = vi.fn<(path: string, fields: unknown) => Promise<unknown>>();
   const connection = {
     tooling: { request, _baseUrl: () => '/tooling', query, update },
+    requestPost,
     instanceUrl: 'https://example.my.salesforce.com',
-    getAuthInfoFields: () => ({ orgId: '00D3t000001vIruEAE' }),
+    getAuthInfoFields: () => ({ orgId }),
     getUsername: () => 'user@example.com',
     getConnectionOptions: () => ({}),
     getApiVersion: () => '68.0',
     retrieveMaxApiVersion: () => Promise.resolve('68.0')
   } as unknown as Connection;
+  const orgRef = Effect.runSync(SubscriptionRef.make<DefaultOrgInfo>({ orgId }));
   const service = await Effect.runPromise(
     ApexTestService.pipe(
       Effect.provide(ApexTestServiceLayer),
@@ -118,10 +135,33 @@ const makeService = async (
       Effect.provideService(FsService, {
         uriToPath: (uri: URI) => Effect.succeed(uri.fsPath)
       } as unknown as FsService['Service']),
-      Effect.provide(NodeFileOutputLayer)
+      Effect.provideService(TargetOrgRef, orgRef),
+      Effect.provideService(ConnectionHost, {
+        globalState: {
+          get: () => undefined,
+          keys: () => [],
+          update: () => Promise.resolve(),
+          setKeysForSync: () => undefined
+        },
+        messages: {
+          expired: 'expired',
+          expiredDetail: 'expired',
+          login: 'login',
+          refreshFailed: 'refresh failed',
+          orgChanged: () => 'Target org changed'
+        }
+      }),
+      Effect.provide(RecordServiceLayer)
     )
   );
-  return { service, update, query, request };
+  return {
+    service,
+    update,
+    query,
+    request,
+    requestPost,
+    switchOrg: () => Effect.runPromise(SubscriptionRef.set(orgRef, { orgId: otherOrgId }))
+  };
 };
 
 const runWithPollingClock = Effect.fnUntraced(
@@ -135,6 +175,134 @@ const runWithPollingClock = Effect.fnUntraced(
 );
 
 describe('ApexTestService', () => {
+  describe('buildSuite', () => {
+    const packagedClassId = '01p000000000002';
+    const membershipId = '05G000000000001';
+    const suiteName = 'MySuite';
+    const classes = ['ExampleTest', 'pkg.PackagedTest'];
+    const builtSuite = page([{ Id: suiteId }]);
+
+    it('creates a missing suite and its memberships through Tooling REST', async () => {
+      const { service, query, requestPost } = await makeService();
+      query
+        .mockResolvedValueOnce(page([]))
+        .mockResolvedValueOnce(page([]))
+        .mockResolvedValue(page([{ Id: classId }]));
+      requestPost
+        .mockResolvedValueOnce({ success: true, id: suiteId, errors: [] })
+        .mockResolvedValueOnce({ success: true, id: membershipId, errors: [] });
+
+      await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']));
+
+      expect(requestPost.mock.calls).toEqual([
+        [suitePath, { TestSuiteName: suiteName }],
+        [membershipPath, { ApexClassId: classId, ApexTestSuiteId: suiteId }]
+      ]);
+    });
+
+    it('reuses the suite and existing memberships when adding classes repeatedly', async () => {
+      const { service, query, requestPost } = await makeService();
+      query.mockImplementation(async soql => {
+        if (soql.includes('FROM ApexTestSuite')) return builtSuite;
+        if (soql.includes('FROM TestSuiteMembership')) {
+          return page([
+            { ApexClassId: classId },
+            ...(requestPost.mock.calls.length > 0 ? [{ ApexClassId: packagedClassId }] : [])
+          ]);
+        }
+        return page([{ Id: soql.includes("NamespacePrefix = 'pkg'") ? packagedClassId : classId }]);
+      });
+      requestPost.mockResolvedValue({ success: true, id: membershipId, errors: [] });
+
+      await Effect.runPromise(service.buildSuite(suiteName, [...classes, classes[1]]));
+      await Effect.runPromise(service.buildSuite(suiteName, classes));
+
+      expect(query).toHaveBeenCalledWith(
+        "SELECT Id FROM ApexClass WHERE Name = 'ExampleTest' AND (NamespacePrefix = null OR NamespacePrefix = '') LIMIT 1"
+      );
+      expect(query).toHaveBeenCalledWith(
+        "SELECT Id FROM ApexClass WHERE Name = 'PackagedTest' AND NamespacePrefix = 'pkg' LIMIT 1"
+      );
+      expect(requestPost).toHaveBeenCalledExactlyOnceWith(membershipPath, {
+        ApexClassId: packagedClassId,
+        ApexTestSuiteId: suiteId
+      });
+    });
+
+    it.each([suitePath, membershipPath])('reports a rejected create at %s', async path => {
+      const { service, query, requestPost } = await makeService();
+      query
+        .mockResolvedValueOnce(path === suitePath ? page([]) : builtSuite)
+        .mockResolvedValueOnce(page([]))
+        .mockResolvedValue(page([{ Id: classId }]));
+      requestPost.mockResolvedValue({ success: false, errors: ['Create rejected'] });
+
+      expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
+        _tag: 'ApexToolingMutationError',
+        operation: 'buildSuite',
+        message: 'Tooling buildSuite returned errors: Create rejected'
+      });
+      expect(requestPost.mock.calls.map(([endpoint]) => endpoint)).toEqual([path]);
+    });
+
+    it('rejects a successful suite create with a non-suite ID', async () => {
+      const { service, requestPost } = await makeService();
+      requestPost.mockResolvedValue({ success: true, id: classId, errors: [] });
+
+      expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
+        _tag: 'ApexResponseDecodeError',
+        operation: 'buildSuite',
+        message: 'Invalid Tooling mutation response'
+      });
+      expect(requestPost).toHaveBeenCalledExactlyOnceWith(suitePath, { TestSuiteName: suiteName });
+    });
+
+    it.each([suitePath, membershipPath])('stops before %s when the default org changes after lookup', async path => {
+      const { service, query, requestPost, switchOrg } = await makeService();
+      query.mockImplementation(async soql => {
+        if (soql.includes('FROM ApexTestSuite')) {
+          if (path === membershipPath) return builtSuite;
+          await switchOrg();
+        }
+        if (soql.includes('FROM ApexClass')) {
+          await switchOrg();
+          return page([{ Id: classId }]);
+        }
+        return page([]);
+      });
+
+      expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
+        _tag: 'ApexOperationError',
+        operation: 'buildSuite',
+        message: 'Target org changed'
+      });
+      expect(requestPost).not.toHaveBeenCalled();
+    });
+
+    it('stops additional membership writes when the default org changes during a create', async () => {
+      const { service, query, requestPost, switchOrg } = await makeService();
+      query
+        .mockResolvedValueOnce(builtSuite)
+        .mockResolvedValueOnce(page([]))
+        .mockResolvedValueOnce(page([{ Id: classId }]))
+        .mockResolvedValueOnce(page([{ Id: packagedClassId }]));
+      requestPost.mockImplementationOnce(async () => {
+        await switchOrg();
+        return { success: true, id: membershipId, errors: [] };
+      });
+
+      expect(await Effect.runPromise(service.buildSuite(suiteName, classes).pipe(Effect.flip))).toMatchObject({
+        _tag: 'ApexOperationError',
+        operation: 'buildSuite',
+        message: 'Target org changed'
+      });
+      expect(requestPost).toHaveBeenCalledExactlyOnceWith(membershipPath, {
+        ApexClassId: classId,
+        ApexTestSuiteId: suiteId
+      });
+    });
+  });
+
   it.each([false, true])(
     'runs selected synchronous methods and writes results with coverage %s',
     async codeCoverage => {
