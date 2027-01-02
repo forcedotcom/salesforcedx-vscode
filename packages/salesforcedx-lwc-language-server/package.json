@@ -119,7 +119,6 @@
     "vscode-uri": "^3.1.0"
   },
   "devDependencies": {
-    "@types/babel-types": "^7.0.8",
-    "minimatch": "^11.0.25"
+    "@types/babel-types": "^7.0.8"
   }
 }

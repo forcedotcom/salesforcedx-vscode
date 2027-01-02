@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { ApiVersion } from '@salesforce/effect-schemas/branded';
 import { ConfigKeyRegistry, ConfigResolver, SfCipher, SfHomeLayer, SfdxHomeLayer } from '@salesforce/sf-core';
 import * as Node from '@salesforce/sf-core/node';
 import * as Context from 'effect/Context';
@@ -12,12 +13,20 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
 import { URI, Utils } from 'vscode-uri';
 import { SF_CONFIG_ISV_DEBUGGER_SID, SF_CONFIG_ISV_DEBUGGER_URL } from '../constants';
+
+const ORG_API_VERSION = 'org-api-version';
 
 const configResolverLayer = ConfigResolver.layer.pipe(
   Layer.provide([
     ConfigKeyRegistry.layer([
+      {
+        key: ORG_API_VERSION,
+        envNames: ['SF_ORG_API_VERSION', 'SFDX_API_VERSION'],
+        legacyKey: 'apiVersion'
+      },
       {
         key: SF_CONFIG_ISV_DEBUGGER_SID,
         envNames: ['SF_ORG_ISV_DEBUGGER_SID'],
@@ -69,6 +78,16 @@ export const debuggerConfigLayer = (projectPath: string) => {
     })
   ).pipe(Layer.provide(configResolverLayer.pipe(Layer.provide([Node.SfHomeLayer, Node.SfdxHomeLayer]))));
 };
+
+export const getDebuggerApiVersion = () =>
+  ConfigResolver.use(config => config.get(ORG_API_VERSION)).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: ({ value }) => Schema.decodeEffect(ApiVersion)(value).pipe(Effect.asSome)
+      })
+    )
+  );
 
 export const getIsvDebuggerCredentials = Effect.fn('getIsvDebuggerCredentials')(function* () {
   const config = yield* ConfigResolver;
