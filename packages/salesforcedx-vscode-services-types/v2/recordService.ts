@@ -4,7 +4,7 @@
  * Licensed under the BSD 3-Clause license.
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
-import type { ConnectionError } from './connectionService.js';
+import type { Connection } from '@salesforce/core';
 import { RestErrorEntry } from '@salesforce/effect-schemas/api/restError';
 import { SObjectSaveResult } from '@salesforce/effect-schemas/api/sObject';
 import type { SalesforceId } from '@salesforce/effect-schemas/branded';
@@ -13,8 +13,14 @@ import type * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 export type Fields = Readonly<Record<string, unknown>>;
-export type RecordTarget = { readonly sObject: string; readonly tooling?: boolean };
-export type RecordById = RecordTarget & { readonly recordId: SalesforceId };
+export type RecordTarget = {
+  readonly connection: Connection;
+  readonly sObject: string;
+  readonly tooling?: boolean;
+};
+export type RecordById = RecordTarget & {
+  readonly recordId: SalesforceId;
+};
 
 export class RecordRequestError extends Schema.TaggedError<RecordRequestError>()('RecordRequestError', {
   message: Schema.String,
@@ -28,9 +34,9 @@ export class RecordRejectedError extends Schema.TaggedError<RecordRejectedError>
   errors: SObjectSaveResult.fields.errors
 }) {}
 
-export type RecordError = ConnectionError | RecordRequestError | RecordRejectedError | Schema.SchemaError;
+export type RecordError = RecordRequestError | RecordRejectedError | Schema.SchemaError;
 
-/** Single-record CRUD against the workspace default org. */
+/** Single-record CRUD against the caller's Salesforce connection. */
 export class RecordService extends Context.Service<
   RecordService,
   {
