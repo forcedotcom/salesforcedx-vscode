@@ -9,11 +9,13 @@ import {
   toResolvedPath,
   getBasename,
   LspFileSystemAccessor,
+  LwcInitializationOptions,
   type NormalizedPath,
   type WorkspaceType,
   LWC_SERVER_READY_NOTIFICATION
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -23,6 +25,7 @@ import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isError, isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import { basename, dirname, parse } from 'node:path';
 import {
   getLanguageService,
@@ -40,8 +43,11 @@ import {
   type TextDocumentChangeEvent,
   Location,
   type WorkspaceFolder,
+  type InitializeError,
   type InitializeResult,
   type InitializeParams,
+  ErrorCodes,
+  ResponseError,
   type TextDocumentPositionParams,
   type CompletionParams,
   type DidChangeWatchedFilesParams,
@@ -54,7 +60,7 @@ import {
   type FileEvent
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { URI, Utils } from 'vscode-uri';
+import { URI } from 'vscode-uri';
 import { AuraDataProvider } from './auraDataProvider';
 import ComponentIndexer from './componentIndexer';
 import { TYPESCRIPT_SUPPORT_SETTING } from './constants';
@@ -84,6 +90,7 @@ import {
 
 const propertyRegex = new RegExp(/\{(?<property>\w+)\.*.*\}/);
 const iteratorRegex = new RegExp(/iterator:(?<name>\w+)/);
+const decodeInitializationOptions = LwcInitializationOptions.pipe(Schema.UndefinedOr, Schema.decodeUnknownResult);
 
 type Token = 'tag' | 'attributeKey' | 'attributeValue' | 'dynamicAttributeValue' | 'content' | 'dynamicContent';
 
@@ -103,15 +110,18 @@ export const findDynamicContent = (text: string, offset: number): string | null 
     match => match?.groups?.property ?? null
   );
 
-const isLWCWatchedDirectory = (context: LWCWorkspaceContext, uri: string) =>
-  Effect.tryPromise(() => context.isFileInsideModulesRoots(toResolvedPath(uri)));
-
-const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]) =>
-  Effect.findFirst(changes, event =>
-    isLWCWatchedDirectory(context, event.uri).pipe(
+const containsDeletedLwcWatchedDirectory = (
+  context: LWCWorkspaceContext,
+  fileSystemAccessor: LspFileSystemAccessor,
+  changes: FileEvent[]
+) =>
+  Effect.findFirst(changes, event => {
+    if (event.type !== FileChangeType.Deleted) return Effect.succeed(false);
+    const filePath = fileSystemAccessor.uriToNormalizedPath(event.uri);
+    return Effect.tryPromise(() => context.isFileInsideModulesRoots(filePath)).pipe(
       Effect.map(insideLwcWatchedDirectory => {
-        if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) return false;
-        const { dir, name, ext } = parse(event.uri);
+        if (!insideLwcWatchedDirectory) return false;
+        const { dir, name, ext } = parse(filePath);
         const folder = basename(dir);
         const parentFolder = basename(dirname(dir));
         // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
@@ -120,8 +130,8 @@ const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, change
           (!ext && (folder === 'lwc' || name === 'lwc'))
         );
       })
-    )
-  ).pipe(Effect.map(Option.isSome));
+    );
+  }).pipe(Effect.map(Option.isSome));
 
 const shouldCompleteJavascript = (params: CompletionParams): boolean => params.context?.triggerCharacter !== '{';
 
@@ -129,8 +139,8 @@ export class LwcServer {
   public readonly connection: Connection;
   public readonly documents: TextDocuments<TextDocument> = new TextDocuments(TextDocument);
   protected context!: LWCWorkspaceContext;
-  public workspaceFolders!: WorkspaceFolder[];
-  public workspaceRoots!: NormalizedPath[];
+  public workspaceFolders!: Arr.NonEmptyArray<WorkspaceFolder>;
+  public workspaceRoots!: Arr.NonEmptyArray<NormalizedPath>;
   /** Set to true when performDelayedInitialization completes successfully (for tests and client). */
   public isDelayedInitializationComplete = false;
   public componentIndexer!: ComponentIndexer;
@@ -141,14 +151,11 @@ export class LwcServer {
   /** Data bag used to call typing indexer functions on file-change events. Set after delayed init. */
   private typingIndexerData: TypingIndexerData | undefined;
   protected workspaceType: WorkspaceType;
+  private packageDirectoryUris?: readonly URI[];
 
   constructor(
     connection: Connection,
-    private readonly onDocumentOpened?: (
-      server: LwcServer,
-      document: TextDocument,
-      workspaceType: WorkspaceType
-    ) => void
+    private readonly onDocumentOpened?: (server: LwcServer, document: TextDocument) => void
   ) {
     this.connection = connection;
     this.fileSystemAccessor = new LspFileSystemAccessor();
@@ -166,10 +173,25 @@ export class LwcServer {
     this.documents.listen(this.connection);
   }
 
-  public onInitialize(params: InitializeParams): InitializeResult {
-    this.workspaceFolders = params.workspaceFolders ?? [];
-    this.workspaceType = params.initializationOptions?.workspaceType ?? 'UNKNOWN';
-    const sfdxTypingsDir: string | undefined = params.initializationOptions?.sfdxTypingsDir;
+  public onInitialize(params: InitializeParams): InitializeResult | ResponseError<InitializeError> {
+    const { workspaceFolders } = params;
+    if (!workspaceFolders || !Arr.isArrayNonEmpty(workspaceFolders)) {
+      return new ResponseError(ErrorCodes.InvalidParams, 'workspaceFolders must contain at least one folder', {
+        retry: false
+      });
+    }
+    const decoded = decodeInitializationOptions(params.initializationOptions ?? undefined);
+    if (Result.isFailure(decoded)) {
+      return new ResponseError(
+        ErrorCodes.InvalidParams,
+        `Invalid LWC initialization options: ${decoded.failure.message}`,
+        { retry: false }
+      );
+    }
+    const initializationOptions = decoded.success;
+    this.workspaceFolders = workspaceFolders;
+    this.workspaceType = initializationOptions?.workspaceType ?? 'UNKNOWN';
+    this.packageDirectoryUris = initializationOptions?.packageDirectoryUris?.map(uri => URI.revive(uri));
 
     // Set workspace folder URIs first so the provider can convert paths to the client's scheme (e.g. memfs:// in browser).
     // Without this, fileExists/getFileStat send file:// URIs and the client cannot find files in memfs.
@@ -179,7 +201,7 @@ export class LwcServer {
     // Normalize workspaceRoots at entry point to ensure all paths are consistent
     // Use uriToNormalizedPath to handle both file:// and memfs:// schemes correctly
     // This ensures all downstream code receives normalized paths
-    this.workspaceRoots = this.workspaceFolders.map(folder => this.fileSystemAccessor.uriToNormalizedPath(folder.uri));
+    this.workspaceRoots = Arr.map(workspaceFolders, folder => this.fileSystemAccessor.uriToNormalizedPath(folder.uri));
 
     // Set up document event handlers
     this.documents.onDidOpen(changeEvent => this.onDidOpen(changeEvent));
@@ -188,7 +210,8 @@ export class LwcServer {
 
     // Create context but don't initialize yet - wait for files to be loaded via onDidOpen
     this.context = new LWCWorkspaceContext(this.workspaceRoots, this.fileSystemAccessor, this.connection, {
-      sfdxTypingsDir
+      sfdxTypingsDir: initializationOptions?.sfdxTypingsDir,
+      packageDirectoryUris: this.packageDirectoryUris
     });
 
     // Return capabilities immediately so the client sends the Initialize response and attaches
@@ -405,7 +428,7 @@ export class LwcServer {
     ) {
       this.context.clearNamespaceCache();
     }
-    this.onDocumentOpened?.(this, document, this.workspaceType);
+    this.onDocumentOpened?.(this, document);
   }
 
   public async onDidChangeContent(changeEvent: TextDocumentChangeEvent<TextDocument>): Promise<void> {
@@ -447,16 +470,17 @@ export class LwcServer {
       const lwcRootCreated = changes.some(
         event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
       );
-      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, changes);
+      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, this.fileSystemAccessor, changes);
 
       const newBundleJsPaths =
         lwcRootCreated || lwcDeleted
           ? []
-          : yield* Effect.forEach(changes, event =>
-              isLWCWatchedDirectory(this.context, event.uri).pipe(
+          : yield* Effect.forEach(changes, event => {
+              if (event.type !== FileChangeType.Created) return Effect.succeed(undefined);
+              const filePath = this.fileSystemAccessor.uriToNormalizedPath(event.uri);
+              return Effect.tryPromise(() => this.context.isFileInsideModulesRoots(filePath)).pipe(
                 Effect.map(insideLwcWatchedDirectory => {
-                  if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
-                  const filePath = toResolvedPath(event.uri);
+                  if (!insideLwcWatchedDirectory) return undefined;
                   const { dir, name: fileName, ext } = parse(filePath);
                   const folderName = basename(dir);
                   const parentFolder = basename(dirname(dir));
@@ -464,8 +488,8 @@ export class LwcServer {
                     ? filePath
                     : undefined;
                 })
-              )
-            ).pipe(Effect.map(paths => paths.filter(isNotUndefined)));
+              );
+            }).pipe(Effect.map(paths => paths.filter(isNotUndefined)));
 
       const shouldRefreshComponentIndex = lwcRootCreated || lwcDeleted || newBundleJsPaths.length > 0;
 
@@ -762,6 +786,15 @@ export class LwcServer {
     }
   }
 
+  public createComponentIndexer(): ComponentIndexer {
+    return new ComponentIndexer({
+      workspaceRoot: this.workspaceRoots[0],
+      fileSystemAccessor: this.fileSystemAccessor,
+      workspaceType: this.workspaceType,
+      packageDirectoryUris: this.packageDirectoryUris
+    });
+  }
+
   /**
    * Performs delayed initialization of context and component indexer
    * Files are loaded into fileSystemAccessor via onDidOpen events
@@ -769,45 +802,7 @@ export class LwcServer {
   protected performDelayedInitialization() {
     return Effect.gen({ self: this }, function* () {
       this.context.initialize(this.workspaceType);
-      const basePath = this.workspaceRoots[0];
-      const [html, js, ts] = yield* Effect.all(
-        [
-          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.html', basePath),
-          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.js', basePath),
-          this.fileSystemAccessor.findFilesWithGlob('**/lwc/**/*.ts', basePath)
-        ],
-        { concurrency: 'unbounded' }
-      );
-      const hasLwcFiles = html.length > 0 || js.length > 0 || ts.length > 0;
-      Logger.info(
-        `[LWC] performDelayedInitialization: findFiles result html=${html.length} js=${js.length} ts=${ts.length} hasLwcFiles=${hasLwcFiles}`
-      );
-
-      if (hasLwcFiles) {
-        this.context.clearNamespaceCache();
-      }
-
-      // For SFDX workspaces, wait for sfdx-project.json to be loaded before initializing component indexer
-      if (this.workspaceType === 'SFDX') {
-        const folder0 = this.workspaceFolders[0];
-        const sfdxProjectUri = folder0 ? Utils.joinPath(URI.parse(folder0.uri), 'sfdx-project.json').toString() : '';
-        const sfdxExists = sfdxProjectUri
-          ? yield* Effect.tryPromise(() => this.fileSystemAccessor.fileExists(sfdxProjectUri))
-          : false;
-        if (!sfdxExists) {
-          Logger.info(
-            `[LWC] performDelayedInitialization: SFDX workspace but sfdx-project.json not found at ${sfdxProjectUri}, exiting early`
-          );
-          return;
-        }
-      }
-
-      this.componentIndexer = new ComponentIndexer({
-        workspaceRoot: this.workspaceRoots[0],
-        fileSystemAccessor: this.fileSystemAccessor,
-        workspaceType: this.workspaceType,
-        workspaceFolderUri: this.workspaceFolders[0]?.uri
-      });
+      this.componentIndexer = this.createComponentIndexer();
 
       yield* Effect.tryPromise(() => this.componentIndexer.init());
 
@@ -815,7 +810,12 @@ export class LwcServer {
       this.lwcDataProvider = new LWCDataProvider({ indexer: this.componentIndexer });
       this.auraDataProvider = new AuraDataProvider({ indexer: this.componentIndexer });
       this.typingIndexerData = yield* Effect.tryPromise(() =>
-        initializeTypings(this.workspaceRoots[0], this.fileSystemAccessor)
+        initializeTypings({
+          workspaceRoot: this.workspaceRoots[0],
+          fileSystemAccessor: this.fileSystemAccessor,
+          projectType: this.componentIndexer.workspaceType,
+          packageDirectoryUris: this.packageDirectoryUris
+        })
       );
       this.languageService = getLanguageService({
         customDataProviders: [this.lwcDataProvider, this.auraDataProvider],

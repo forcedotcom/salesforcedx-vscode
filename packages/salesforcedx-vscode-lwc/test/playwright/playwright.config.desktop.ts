@@ -5,6 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { defineConfig } from '@playwright/test';
 import { createDesktopConfig } from '@salesforce/playwright-vscode-ext';
 
-export default createDesktopConfig({ testDir: './specs', timeout: 180_000 });
+const config = createDesktopConfig({ testDir: './specs', timeout: 180_000 });
+
+export default defineConfig(config, { testIgnore: ['**/*.container.spec.ts', '**/*.web.spec.ts'] });

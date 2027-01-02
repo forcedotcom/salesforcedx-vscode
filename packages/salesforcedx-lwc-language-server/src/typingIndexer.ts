@@ -10,9 +10,10 @@ import {
   normalizePath,
   type NormalizedPath
 } from '@salesforce/salesforcedx-lightning-lsp-common';
+import * as Match from 'effect/Match';
 import * as path from 'node:path';
-import { getSfdxPackageDirsPattern, getTypingsDir } from './baseIndexer';
-import { detectWorkspaceHelper } from './detectWorkspaceHelper';
+import type { URI } from 'vscode-uri';
+import { findFilesInPackageDirectories } from './packageDirectories';
 import { fromMeta, declarationsFromCustomLabels, getDeclaration } from './typing';
 
 const basenameRegex = new RegExp(/(?<name>[\w-_]+)\.[^/]+$/);
@@ -29,6 +30,7 @@ export type TypingIndexerData = {
   typingsBaseDir: NormalizedPath;
   projectType: WorkspaceType;
   fileSystemAccessor: LspFileSystemAccessor;
+  packageDirectoryUris?: readonly URI[];
 };
 
 export const diffItems = (items: string[], compareItems: string[]): string[] => {
@@ -36,21 +38,15 @@ export const diffItems = (items: string[], compareItems: string[]): string[] => 
   return items.filter(item => !compareBasenames.has(pathBasename(item)));
 };
 
-export const getMetaFiles = async (indexer: TypingIndexerData): Promise<string[]> => {
-  const packageDirsPattern = await getSfdxPackageDirsPattern(indexer.workspaceRoot, indexer.fileSystemAccessor);
-  return await indexer.fileSystemAccessor.findFilesWithGlobAsync(
-    `${packageDirsPattern}/**/{staticresources,contentassets,messageChannels}/*.{resource,asset,messageChannel}-meta.xml`,
-    indexer.workspaceRoot
+export const getMetaFiles = (indexer: TypingIndexerData): Promise<NormalizedPath[]> =>
+  findFilesInPackageDirectories(
+    indexer.fileSystemAccessor,
+    indexer.packageDirectoryUris ?? [],
+    '**/{staticresources,contentassets,messageChannels}/*.{resource,asset,messageChannel}-meta.xml'
   );
-};
 
-export const getMetaTypings = async (indexer: TypingIndexerData): Promise<string[]> => {
-  const paths = await indexer.fileSystemAccessor.findFilesWithGlobAsync(
-    '*.{messageChannel,resource,asset}.d.ts',
-    indexer.typingsBaseDir
-  );
-  return paths.map(p => path.resolve(p));
-};
+export const getMetaTypings = (indexer: TypingIndexerData): Promise<NormalizedPath[]> =>
+  indexer.fileSystemAccessor.findFilesWithGlobAsync('*.{messageChannel,resource,asset}.d.ts', indexer.typingsBaseDir);
 
 export const createNewMetaTypings = async (indexer: TypingIndexerData): Promise<void> => {
   const newFiles = diffItems(await getMetaFiles(indexer), await getMetaTypings(indexer));
@@ -63,6 +59,7 @@ export const createNewMetaTypings = async (indexer: TypingIndexerData): Promise<
 };
 
 export const deleteStaleMetaTypings = async (indexer: TypingIndexerData): Promise<void> => {
+  if (!indexer.packageDirectoryUris) return;
   const staleTypings = diffItems(await getMetaTypings(indexer), await getMetaFiles(indexer));
   const filesToDelete: string[] = [];
   for (const filename of staleTypings) {
@@ -77,7 +74,12 @@ export const deleteStaleMetaTypings = async (indexer: TypingIndexerData): Promis
 };
 
 export const saveCustomLabelTypings = async (indexer: TypingIndexerData): Promise<void> => {
-  const customLabelFiles = await getCustomLabelFiles(indexer);
+  if (!indexer.packageDirectoryUris) return;
+  const customLabelFiles = await findFilesInPackageDirectories(
+    indexer.fileSystemAccessor,
+    indexer.packageDirectoryUris,
+    '**/labels/CustomLabels.labels-meta.xml'
+  );
   const typings: string[] = [];
   for (const filename of customLabelFiles) {
     const uri = normalizePath(filename);
@@ -91,37 +93,40 @@ export const saveCustomLabelTypings = async (indexer: TypingIndexerData): Promis
     }
   }
   const fileContent = typings.join('\n');
+  const customLabelTypingsPath = path.join(indexer.typingsBaseDir, 'customlabels.d.ts');
   if (fileContent.length > 0) {
-    const customLabelTypingsPath = normalizePath(
-      path.join(indexer.workspaceRoot, '.sfdx', 'typings', 'lwc', 'customlabels.d.ts')
-    );
     await indexer.fileSystemAccessor.updateFileContent(customLabelTypingsPath, fileContent);
+  } else if (await indexer.fileSystemAccessor.fileExists(customLabelTypingsPath)) {
+    await indexer.fileSystemAccessor.deleteFile(customLabelTypingsPath);
   }
 };
 
-const getCustomLabelFiles = async (indexer: TypingIndexerData): Promise<string[]> => {
-  const packageDirsPattern = await getSfdxPackageDirsPattern(indexer.workspaceRoot, indexer.fileSystemAccessor);
-  return await indexer.fileSystemAccessor.findFilesWithGlobAsync(
-    `${packageDirsPattern}/**/labels/CustomLabels.labels-meta.xml`,
-    indexer.workspaceRoot
+export const getTypingsDir = (type: WorkspaceType, workspaceRoot: NormalizedPath): string | undefined =>
+  Match.value(type).pipe(
+    Match.when('SFDX', () => path.join(workspaceRoot, '.sfdx', 'typings', 'lwc')),
+    Match.when('CORE_PARTIAL', () => path.join(workspaceRoot, '..', '.vscode', 'typings', 'lwc')),
+    Match.when('CORE_ALL', () => path.join(workspaceRoot, '.vscode', 'typings', 'lwc')),
+    Match.whenOr('STANDARD', 'STANDARD_LWC', 'MONOREPO', 'MONOREPO_LWC', 'UNKNOWN', () => undefined),
+    Match.exhaustive
   );
-};
 
-/** Detects workspace type, sets up the typings directory, and runs the initial indexing pass
- * for SFDX workspaces. Returns undefined for workspace types without a typings directory. */
-export const initializeTypings = async (
-  workspaceRoot: NormalizedPath,
-  fileSystemAccessor: LspFileSystemAccessor
-): Promise<TypingIndexerData | undefined> => {
-  const projectType = await detectWorkspaceHelper(workspaceRoot, fileSystemAccessor);
-
+/** Sets up the typings directory and runs the initial indexing pass for SFDX workspaces. */
+export const initializeTypings = async ({
+  workspaceRoot,
+  fileSystemAccessor,
+  projectType,
+  packageDirectoryUris
+}: Omit<TypingIndexerData, 'typingsBaseDir'>): Promise<TypingIndexerData | undefined> => {
+  if (projectType === 'SFDX' && !packageDirectoryUris) return undefined;
   const typingsDir = getTypingsDir(projectType, workspaceRoot);
   if (typingsDir === undefined) return undefined;
+
   const data: TypingIndexerData = {
     workspaceRoot,
     typingsBaseDir: normalizePath(typingsDir),
     projectType,
-    fileSystemAccessor
+    fileSystemAccessor,
+    packageDirectoryUris
   };
 
   if (projectType === 'SFDX') {

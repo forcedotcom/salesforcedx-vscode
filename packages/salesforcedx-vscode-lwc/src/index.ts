@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { LwcClientInitializationOptions } from './languageClient/clientOptions';
 import {
   buildAllServicesLayer,
   closeExtensionScope,
@@ -34,6 +35,7 @@ import { createLwcCommand } from './commands/createLwc';
 import { renameLwcCommand } from './commands/renameLwc';
 import { log } from './constants';
 import { detectWorkspaceType } from './detectWorkspaceTypeVscode';
+import { getPackageDirectoryUris } from './getPackageDirectoryUris';
 import { createLanguageClient } from './languageClient';
 import LwcLspStatusBarItem from './lwcLspStatusBarItem';
 import { nls } from './messages';
@@ -49,7 +51,7 @@ class LwcLanguageServerError extends Schema.TaggedError<LwcLanguageServerError>(
 // Module-level state to allow the sfdx-project.json watcher to restart the client
 let languageClient: BaseLanguageClient | undefined;
 let extensionUri: URI;
-let initializationOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: string };
+let initializationOptions: LwcClientInitializationOptions;
 
 /**
  * Wraps createLanguageClient as an Effect to avoid duplicated try-catch blocks.
@@ -57,19 +59,18 @@ let initializationOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: strin
  */
 const createLanguageClientEffect = (
   extUri: URI,
-  initOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: string },
+  initOptions: LwcClientInitializationOptions,
   fsService: SalesforceVSCodeServicesApiV2['v2']['services']['FsService']['Service'],
-  packageDirectoryUris?: URI[]
+  packageDirectoryUris?: readonly URI[]
 ) =>
   Effect.tryPromise({
     try: () => {
       const runPromise = getRuntime().runPromise;
-      return createLanguageClient(
-        extUri,
-        initOptions,
-        (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
+      return createLanguageClient(extUri, {
+        initializationOptions: initOptions,
+        writeFile: (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
         packageDirectoryUris
-      );
+      });
     },
     catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
   });
@@ -130,15 +131,8 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
     'typings'
   ).toString();
 
-  // Get package directories from sfdx-project.json to scope file watchers (performance optimization)
-  const packageDirectoryUris = yield* api.v2.services.ProjectService.use(service => service.getSfProject()).pipe(
-    Effect.flatMap(project =>
-      Effect.forEach(project.getPackageDirectories(), dir =>
-        api.v2.services.FsService.use(service => service.toUri(dir.fullPath))
-      )
-    ),
-    Effect.orElseSucceed(() => undefined)
-  );
+  // Scope server discovery and file watchers to the registered package directories.
+  const packageDirectoryUris = yield* getPackageDirectoryUris();
 
   // Store initialization options for restart
   extensionUri = extensionContext.extensionUri;
@@ -170,7 +164,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
   });
 
   yield* channelSvc.appendToChannel(nls.localize('lwc_language_server_starting'));
-  // Register workspace read file handler before start so the server can read files (e.g. sfdx-project.json) during initialize
+  // Register workspace file handlers before the server starts indexing.
   registerWorkspaceReadFileHandler(client, { fsService, runPromise: getRuntime().runPromise }, channelAdapter);
 
   yield* Effect.tryPromise({
@@ -237,15 +231,7 @@ const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(funct
       Effect.gen(function* () {
         yield* channelSvc.appendToChannel(nls.localize('lwc_restarting_language_server'));
 
-        // Fetch updated package directories
-        const packageDirectoryUris: URI[] | undefined = yield* projectService.getSfProject().pipe(
-          Effect.flatMap(project =>
-            Effect.forEach(project.getPackageDirectories(), dir =>
-              api.v2.services.FsService.use(service => service.toUri(dir.fullPath))
-            )
-          ),
-          Effect.orElseSucceed(() => undefined)
-        );
+        const packageDirectoryUris = yield* getPackageDirectoryUris();
 
         // Stop the current client
         yield* Effect.tryPromise({

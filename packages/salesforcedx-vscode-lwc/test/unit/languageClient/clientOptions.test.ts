@@ -92,7 +92,7 @@ describe('clientOptions', () => {
       } as unknown as vscode.FileSystemWatcher;
       const packageUris = [
         URI.parse('memfs:/workspace/packages/force-app'),
-        URI.parse('vscode-remote://ssh-remote+host/home/project/packages/shared')
+        URI.file('/workspace/packages/shared sources')
       ];
       const relativePatternMock = vi.fn(function (baseUri: URI, pattern: string) {
         return { baseUri, pattern };
@@ -115,6 +115,11 @@ describe('clientOptions', () => {
         );
 
         expect(options.synchronize?.fileEvents).toHaveLength(18);
+        expect(options.initializationOptions).toEqual({
+          workspaceType: 'SFDX',
+          sfdxTypingsDir: '/path/to/typings',
+          packageDirectoryUris: packageUris.map(uri => uri.toJSON())
+        });
         expect(relativePatternMock.mock.calls).toHaveLength(18);
         packageUris.forEach(packageUri => {
           expect(relativePatternMock.mock.calls.filter(([baseUri]) => baseUri === packageUri)).toHaveLength(9);

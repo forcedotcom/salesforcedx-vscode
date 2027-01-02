@@ -53,6 +53,7 @@ import {
   type CompletionParams,
   CompletionTriggerKind,
   type DidChangeWatchedFilesParams,
+  ErrorCodes,
   FileChangeType,
   type Hover,
   type InitializeParams,
@@ -67,7 +68,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { findDynamicContent, type LwcServer } from '../src/lwcServer';
 import { createNodeServer } from '../src/lwcServerNode';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 // File paths and URIs
 const filename = path.join(SFDX_WORKSPACE_ROOT, 'force-app', 'main', 'default', 'lwc', 'todo', 'todo.html');
@@ -181,7 +182,7 @@ const setupServerForTest = async (
       mockFileContents.set(fullPath, content);
       mockFileStats.set(fullPath, fileStat);
     }
-    // So getModulesDirs() returns the 3 LWC dirs and configureProjectForTs writes tsconfig.json in each
+    // Namespace discovery finds the 3 LWC dirs and configureProjectForTs writes tsconfig.json in each.
     const lwcDirPaths = [
       path.join(workspaceRoot, 'force-app', 'main', 'default', 'lwc'),
       path.join(workspaceRoot, 'utils', 'meta', 'lwc'),
@@ -394,9 +395,44 @@ describe('lwcServerNode', () => {
         }
       ],
       initializationOptions: {
-        workspaceType: 'SFDX'
+        workspaceType: 'SFDX',
+        packageDirectoryUris: sfdxPackageDirectoryUris.map(packageUri => packageUri.toJSON())
       }
     };
+
+    it.each([
+      { name: 'absent', params: {} },
+      { name: 'null', params: { workspaceFolders: null } },
+      { name: 'empty', params: { workspaceFolders: [] } }
+    ])('rejects $name workspaceFolders', ({ params }) => {
+      const result = server.onInitialize({
+        processId: initializeParams.processId,
+        rootUri: initializeParams.rootUri,
+        capabilities: initializeParams.capabilities,
+        initializationOptions: initializeParams.initializationOptions,
+        ...params
+      });
+      expect(result).toMatchObject({
+        code: ErrorCodes.InvalidParams,
+        data: { retry: false }
+      });
+      expect(result).toHaveProperty('message', expect.stringContaining('workspaceFolders'));
+    });
+
+    it.each([
+      { packageDirectoryUris: 'memfs:/project/force-app' },
+      { packageDirectoryUris: ['memfs:/project/force-app'] },
+      { packageDirectoryUris: [{ path: '/project/force-app' }] },
+      { packageDirectoryUris: [{ scheme: '', path: '/project/force-app' }] },
+      { packageDirectoryUris: [{ scheme: 'memfs', path: 42 }] }
+    ])('rejects invalid package directory URIs: $packageDirectoryUris', ({ packageDirectoryUris }) => {
+      const result = server.onInitialize({
+        ...initializeParams,
+        initializationOptions: { workspaceType: 'SFDX', packageDirectoryUris }
+      });
+      expect(result).toMatchObject({ code: ErrorCodes.InvalidParams });
+      expect(result).toHaveProperty('message', expect.stringContaining('packageDirectoryUris'));
+    });
 
     describe('#onCompletion', () => {
       beforeEach(() => {
@@ -707,7 +743,7 @@ describe('lwcServerNode', () => {
 
     describe('onInitialized()', () => {
       const baseTsconfigPath = path.join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json');
-      const getTsConfigPaths = async (serverInstance?: Server): Promise<string[]> => {
+      const getTsConfigPaths = async (serverInstance?: LwcServer): Promise<string[]> => {
         // Check the mock file system for tsconfig.json files in LWC directories
         // After delayed initialization, files are in fileSystemAccessor
         const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -887,7 +923,7 @@ describe('lwcServerNode', () => {
         }
       };
 
-      const getTsConfigPaths = async (serverInstance?: Server): Promise<string[]> => {
+      const getTsConfigPaths = async (serverInstance?: LwcServer): Promise<string[]> => {
         // Check the mock file system for tsconfig.json files in LWC directories
         // After delayed initialization, files are in fileSystemAccessor
         const provider = serverInstance ? serverInstance.fileSystemAccessor : server.fileSystemAccessor;
@@ -1148,7 +1184,10 @@ describe('lwcServerNode', () => {
       rootUri: '',
       capabilities: {},
       workspaceFolders: [{ uri: URI.file(SFDX_WORKSPACE_ROOT).toString(), name: SFDX_WORKSPACE_ROOT }],
-      initializationOptions: { workspaceType: 'SFDX' }
+      initializationOptions: {
+        workspaceType: 'SFDX',
+        packageDirectoryUris: sfdxPackageDirectoryUris.map(packageUri => packageUri.toJSON())
+      }
     };
 
     it('refreshes the component index when an LWC root directory is created', async () => {

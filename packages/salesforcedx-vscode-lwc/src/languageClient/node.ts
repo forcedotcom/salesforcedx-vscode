@@ -12,16 +12,13 @@ import {
   TransportKind
 } from 'vscode-languageclient/node';
 import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
-import type { URI } from 'vscode-uri';
-import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
-import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
+import { handleApplyEditWithFs } from './applyEditHandler';
+import { buildDocumentSelector, getBaseClientOptions, type CreateLanguageClientOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
-  initializationOptions: LwcInitializationOptions,
-  writeFile: WriteFile,
-  packageDirectoryUris?: URI[]
-): LanguageClient => {
+  { initializationOptions, writeFile, packageDirectoryUris }: CreateLanguageClientOptions
+) => {
   // Setup the language server
   const debugOptions = { execArgv: ['--nolazy', '--inspect=6030'] };
   // If the extension is launched in debug mode then the debug server options are used

@@ -19,7 +19,7 @@ import type { Connection } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import ComponentIndexer, { type Entry, unIndexedFiles } from '../src/componentIndexer';
 import { type Tag, createTag, getTagName } from '../src/tag';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 const contentMap = buildSfdxContentMap();
 
@@ -58,7 +58,8 @@ const createMockDirent = () => ({});
 
 const componentIndexer: ComponentIndexer = new ComponentIndexer({
   workspaceRoot: SFDX_WORKSPACE_ROOT,
-  fileSystemAccessor: sfdxFileSystemAccessor
+  fileSystemAccessor: sfdxFileSystemAccessor,
+  packageDirectoryUris: sfdxPackageDirectoryUris
 });
 
 beforeEach(async () => {
@@ -72,7 +73,6 @@ afterEach(() => {
 describe('ComponentIndexer', () => {
   describe('new', () => {
     it('initializes with the root of a workspace', () => {
-      // workspaceRoot is normalized by getWorkspaceRoot, so normalize the expected path for comparison
       expect(componentIndexer.workspaceRoot).toEqual(SFDX_WORKSPACE_ROOT);
       expect(componentIndexer.workspaceType).toBe('SFDX');
     });

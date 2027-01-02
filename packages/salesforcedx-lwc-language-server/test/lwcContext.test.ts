@@ -28,9 +28,10 @@ import {
 } from 'vscode-languageserver';
 import { URI } from 'vscode-uri';
 import { LWCWorkspaceContext } from '../src/context/lwcContext';
-import { createMockWorkspaceFindFilesConnection } from './mockWorkspaceFindFiles';
+import { createMockWorkspaceFindFilesConnection, sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 const contentMap = buildSfdxContentMap();
+const options = { packageDirectoryUris: sfdxPackageDirectoryUris };
 const findFilesConnection = createMockWorkspaceFindFilesConnection(
   SFDX_WORKSPACE_ROOT,
   getSfdxWorkspaceRelativePaths()
@@ -80,7 +81,7 @@ describe('LWCWorkspaceContext', () => {
         params.pattern?.includes(namespace) ? Promise.resolve({ error: 'Search failed' }) : sendRequest(method, params)
       );
     try {
-      const context = new LWCWorkspaceContext(SFDX_WORKSPACE_ROOT, sfdxFileSystemAccessor);
+      const context = new LWCWorkspaceContext(SFDX_WORKSPACE_ROOT, sfdxFileSystemAccessor, undefined, options);
       context.initialize('SFDX');
       const lwcFile = join(FORCE_APP_ROOT, 'lwc', 'hello_world', 'hello_world.js');
       const auraDocument = await readAsTextDocument(
@@ -96,7 +97,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('isLWCJavascript()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     // lwc .js
@@ -133,7 +134,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('isInsideModulesRoots()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     let document = await readAsTextDocument(
@@ -153,7 +154,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('isLWCTemplate()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
 
     // .js is not a template
@@ -190,7 +191,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('configureProjectForTs()', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
     context.connection = connection;
     const baseTsconfigPathForceApp = resolve(join(SFDX_WORKSPACE_ROOT, '.sfdx', 'tsconfig.sfdx.json'));
@@ -254,7 +255,7 @@ describe('LWCWorkspaceContext', () => {
   });
 
   it('configureProjectForTs() should not overwrite existing tsconfig.json', async () => {
-    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor);
+    const context = new LWCWorkspaceContext([SFDX_WORKSPACE_ROOT], sfdxFileSystemAccessor, undefined, options);
     context.initialize('SFDX');
     context.connection = connection;
     const tsconfigPathForceApp = resolve(join(FORCE_APP_ROOT, 'lwc', 'tsconfig.json'));

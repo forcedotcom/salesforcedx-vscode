@@ -9,17 +9,14 @@ import { getMessageFromError } from '@salesforce/effect-ext-utils';
 import { window, workspace } from 'vscode';
 import { LanguageClient, type LanguageClientOptions, RevealOutputChannelOn } from 'vscode-languageclient/browser';
 import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
-import type { URI } from 'vscode-uri';
 import { appendToChannel } from '../channel';
-import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
-import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
+import { handleApplyEditWithFs } from './applyEditHandler';
+import { buildDocumentSelector, getBaseClientOptions, type CreateLanguageClientOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
-  initializationOptions: LwcInitializationOptions,
-  writeFile: WriteFile,
-  packageDirectoryUris?: URI[]
-): LanguageClient => {
+  { initializationOptions, writeFile, packageDirectoryUris }: CreateLanguageClientOptions
+) => {
   // Browser mode: use web worker
   // Create a web worker for the language server
   // Add error handling for worker creation

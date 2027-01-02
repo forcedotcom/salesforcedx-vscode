@@ -15,8 +15,6 @@ import {
 } from '@salesforce/salesforcedx-lightning-lsp-common/testUtils';
 import { Minimatch } from 'minimatch';
 import * as path from 'node:path';
-import { getSfdxPackageDirsPattern } from '../src/baseIndexer';
-import * as typingIndexerModule from '../src/typingIndexer';
 import {
   type TypingIndexerData,
   createNewMetaTypings,
@@ -28,6 +26,7 @@ import {
   initializeTypings,
   pathBasename
 } from '../src/typingIndexer';
+import { sfdxPackageDirectoryUris } from './mockWorkspaceFindFiles';
 
 const META_FILE_REL_PATHS = [
   'force-app/main/default/contentassets/logo.asset-meta.xml',
@@ -66,7 +65,9 @@ describe('TypingIndexer', () => {
     );
 
     vi.spyOn(sfdxFileSystemAccessor, 'findFilesWithGlobAsync').mockImplementation((pattern: string, folder: string) => {
-      const basePath = normalizePath(folder);
+      const basePath = folder.startsWith('file:')
+        ? sfdxFileSystemAccessor.uriToNormalizedPath(folder)
+        : normalizePath(folder);
       const mm = new Minimatch(pattern, { dot: true });
       const prefix = `${basePath}/`;
       const matching = [...contentMap.keys()].filter(absPath => {
@@ -95,17 +96,19 @@ describe('TypingIndexer', () => {
       contentMap.delete(normalizePath(pathOrUri));
     });
 
-    const result = await initializeTypings(SFDX_WORKSPACE_ROOT, sfdxFileSystemAccessor);
+    const result = await initializeTypings({
+      workspaceRoot: SFDX_WORKSPACE_ROOT,
+      projectType: 'SFDX',
+      fileSystemAccessor: sfdxFileSystemAccessor,
+      packageDirectoryUris: sfdxPackageDirectoryUris
+    });
     if (!result) throw new Error('initializeTypings returned undefined for SFDX workspace');
     typingIndexerData = result;
   });
 
   describe('new', () => {
-    it('initializes with the root of a workspace', async () => {
+    it('initializes with the root of a workspace', () => {
       expect(typingIndexerData.workspaceRoot).toEqual(SFDX_WORKSPACE_ROOT);
-      await expect(getSfdxPackageDirsPattern(typingIndexerData.workspaceRoot, sfdxFileSystemAccessor)).resolves.toBe(
-        '{force-app,utils,registered-empty-folder}'
-      );
     });
   });
 
@@ -134,13 +137,6 @@ describe('TypingIndexer', () => {
 
       void sfdxFileSystemAccessor.updateFileContent(`${typing}`, 'foobar');
       void sfdxFileSystemAccessor.updateFileContent(`${staleTyping}`, 'foobar');
-
-      const realGetMetaTypings = typingIndexerModule.getMetaTypings;
-      vi.spyOn(typingIndexerModule, 'getMetaTypings').mockImplementation(async indexer => {
-        const list = await realGetMetaTypings(indexer);
-        list.push(path.resolve(indexer.typingsBaseDir, 'extra.resource.d.ts'));
-        return list;
-      });
 
       await deleteStaleMetaTypings(typingIndexerData);
 
@@ -198,7 +194,7 @@ describe('TypingIndexer', () => {
         '.sfdx/typings/lwc/Channel1.messageChannel.d.ts',
         '.sfdx/typings/lwc/bike_assets.resource.d.ts',
         '.sfdx/typings/lwc/todocss.resource.d.ts'
-      ].map(item => path.resolve(`${typingIndexerData.workspaceRoot}/${item}`));
+      ].map(item => normalizePath(path.join(typingIndexerData.workspaceRoot, item)));
 
       for (const filePath of expectedMetaFileTypingPaths) {
         void sfdxFileSystemAccessor.updateFileContent(`${filePath}`, 'foobar');

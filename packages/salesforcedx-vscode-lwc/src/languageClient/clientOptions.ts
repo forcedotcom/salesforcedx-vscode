@@ -5,8 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import type { WriteFile } from './applyEditHandler';
 import { code2ProtocolConverter } from '@salesforce/effect-ext-utils';
-import type { WorkspaceType } from '@salesforce/salesforcedx-lightning-lsp-common';
+import type { LwcInitializationOptions } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { RelativePattern, workspace } from 'vscode';
 import type { DocumentSelector } from 'vscode-languageclient';
 import { URI } from 'vscode-uri';
@@ -30,7 +31,7 @@ export const buildDocumentSelector = (schemes: string[]): DocumentSelector =>
  *
  * @param packageDirectoryUris - Package directories from sfdx-project.json.
  */
-const getSynchronizeFileEvents = (packageDirectoryUris?: URI[]) => {
+const getSynchronizeFileEvents = (packageDirectoryUris?: readonly URI[]) => {
   // If we have package directories, scope watchers to only those paths for better performance
   if (packageDirectoryUris?.length) {
     return packageDirectoryUris.flatMap(packageDirectoryUri => {
@@ -71,20 +72,25 @@ const sharedUriConverters = {
   protocol2Code: protocol2CodeConverter
 };
 
-export type LwcInitializationOptions = {
-  workspaceType: WorkspaceType;
-  /** URI of the extension's sfdx typings directory. The server reads lds.d.ts and messageservice.d.ts from here. */
-  sfdxTypingsDir: string;
+export type LwcClientInitializationOptions = Omit<LwcInitializationOptions, 'packageDirectoryUris'>;
+
+export type CreateLanguageClientOptions = {
+  initializationOptions: LwcClientInitializationOptions;
+  writeFile: WriteFile;
+  packageDirectoryUris?: readonly URI[];
 };
 
 /** Shared language client options. Override documentSelector (and add outputChannel etc.) in node/web. */
 export const getBaseClientOptions = (
-  initializationOptions: LwcInitializationOptions,
-  packageDirectoryUris?: URI[]
+  initializationOptions: LwcClientInitializationOptions,
+  packageDirectoryUris?: readonly URI[]
 ) => ({
   synchronize: {
     fileEvents: getSynchronizeFileEvents(packageDirectoryUris)
   },
-  initializationOptions,
+  initializationOptions: {
+    ...initializationOptions,
+    packageDirectoryUris: packageDirectoryUris?.map(uri => uri.toJSON())
+  } satisfies LwcInitializationOptions,
   uriConverters: sharedUriConverters
 });
