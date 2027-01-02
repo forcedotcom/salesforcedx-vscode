@@ -104,21 +104,25 @@ const installVsixFromBranch = Effect.fn('installVsixFromBranch')(function* () {
     SAVE_DIRECTORY
   );
 
-  const artifactDirectories = yield* fs.readDirectory(SAVE_DIRECTORY);
-  yield* Effect.forEach(
-    artifactDirectories,
-    Effect.fn('installVsixFromBranch.flattenArtifactDirectory')(function* (directory: string) {
-      const directoryPath = path.join(SAVE_DIRECTORY, directory);
-      if ((yield* fs.stat(directoryPath)).type !== 'Directory') return;
+  yield* fs.readDirectory(SAVE_DIRECTORY).pipe(
+    Effect.flatMap(
+      Effect.forEach(
+        Effect.fn('installVsixFromBranch.flattenArtifactDirectory')(function* (directory: string) {
+          const directoryPath = path.join(SAVE_DIRECTORY, directory);
+          if ((yield* fs.stat(directoryPath)).type !== 'Directory') return;
 
-      const artifactFiles = yield* fs.readDirectory(directoryPath);
-      yield* Effect.forEach(
-        artifactFiles,
-        file => fs.rename(path.join(directoryPath, file), path.join(SAVE_DIRECTORY, file)),
+          yield* fs.readDirectory(directoryPath).pipe(
+            Effect.flatMap(
+              Effect.forEach(file => fs.rename(path.join(directoryPath, file), path.join(SAVE_DIRECTORY, file)), {
+                concurrency: 1,
+                discard: true
+              })
+            )
+          );
+        }),
         { concurrency: 1, discard: true }
-      );
-    }),
-    { concurrency: 1, discard: true }
+      )
+    )
   );
 
   yield* logger(`Downloaded the following resources for job ID ${latestWorkflowForBranch.id} \n`);

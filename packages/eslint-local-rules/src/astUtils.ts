@@ -5,10 +5,28 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, ASTUtils, TSESLint, type TSESTree } from '@typescript-eslint/utils';
 import { type RuleCreator } from '@typescript-eslint/utils/eslint-utils';
 
 export type RuleContext = Parameters<Parameters<typeof RuleCreator.withoutDocs>[0]['create']>[0];
+
+/** Resolve a value import of the Effect module, including aliased imports. */
+export const isEffectImport =
+  (scope: TSESLint.Scope.Scope) =>
+  (identifier: TSESTree.Identifier): boolean =>
+    ASTUtils.findVariable(scope, identifier)?.defs.some(
+      definition =>
+        definition.type === TSESLint.Scope.DefinitionType.ImportBinding &&
+        definition.parent.type === AST_NODE_TYPES.ImportDeclaration &&
+        definition.parent.importKind === 'value' &&
+        ((definition.parent.source.value === 'effect/Effect' &&
+          definition.node.type === AST_NODE_TYPES.ImportNamespaceSpecifier) ||
+          (definition.parent.source.value === 'effect' &&
+            definition.node.type === AST_NODE_TYPES.ImportSpecifier &&
+            definition.node.importKind === 'value' &&
+            definition.node.imported.type === AST_NODE_TYPES.Identifier &&
+            definition.node.imported.name === 'Effect'))
+    ) ?? false;
 
 const sameKey = (left: TSESTree.Node, right: TSESTree.Node): boolean =>
   (left.type === AST_NODE_TYPES.Identifier && right.type === AST_NODE_TYPES.Identifier && left.name === right.name) ||
