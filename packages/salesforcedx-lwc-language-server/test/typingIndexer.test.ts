@@ -194,7 +194,7 @@ describe('TypingIndexer', () => {
         '.sfdx/typings/lwc/Channel1.messageChannel.d.ts',
         '.sfdx/typings/lwc/bike_assets.resource.d.ts',
         '.sfdx/typings/lwc/todocss.resource.d.ts'
-      ].map(item => path.resolve(`${typingIndexerData.workspaceRoot}/${item}`));
+      ].map(item => normalizePath(path.join(typingIndexerData.workspaceRoot, item)));
 
       for (const filePath of expectedMetaFileTypingPaths) {
         void sfdxFileSystemAccessor.updateFileContent(`${filePath}`, 'foobar');
