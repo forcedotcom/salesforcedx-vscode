@@ -1307,9 +1307,6 @@ importers:
       jest-regex-util:
         specifier: ^24.9.0
         version: 24.9.0
-      minimatch:
-        specifier: ^11.0.25
-        version: 11.0.25
       vscode-html-languageservice:
         specifier: ^5.5.1
         version: 5.6.2

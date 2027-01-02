@@ -36,7 +36,6 @@
     "effect": "^4.2.2",
     "jest-editor-support": "31.1.2",
     "jest-regex-util": "^24.9.0",
-    "minimatch": "^11.0.25",
     "vscode-languageclient": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",
     "vscode-uri": "^3.1.0",

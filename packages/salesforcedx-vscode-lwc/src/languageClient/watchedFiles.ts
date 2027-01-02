@@ -10,9 +10,9 @@ import { FileChangePubSub, type FileChangeEvent } from '@salesforce/vscode-servi
 import { isUriEqualOrWithin, pathSuffixWithin } from '@salesforce/vscode-services/v2/uriComparison';
 import * as Effect from 'effect/Effect';
 import type * as Fiber from 'effect/Fiber';
+import * as Glob from 'effect/Glob';
 import * as PubSub from 'effect/PubSub';
 import * as Stream from 'effect/Stream';
-import { Minimatch } from 'minimatch';
 import { workspace } from 'vscode';
 import type { BaseLanguageClient } from 'vscode-languageclient';
 import { DidChangeWatchedFilesNotification, FileChangeType } from 'vscode-languageserver-protocol';
@@ -29,9 +29,9 @@ const filePatterns = [
   '**/modules/*/*/*.ts',
   '**/*.js-meta.xml'
 ];
-// URI paths use forward slashes on all platforms.
-const compileFilePatterns = (nocase: boolean) =>
-  filePatterns.map(pattern => new Minimatch(pattern, { dot: true, nocase, platform: 'linux' }));
+// URI paths use forward slashes. Effect Glob is case-sensitive, so fold both sides when needed.
+const compileFilePatterns = (ignoreCase: boolean) =>
+  filePatterns.map(pattern => Glob.make(ignoreCase ? pattern.toLowerCase() : pattern, { dot: true }));
 const caseSensitiveFilePatterns = compileFilePatterns(false);
 const caseInsensitiveFilePatterns = compileFilePatterns(true);
 const caseInsensitiveFilePaths = process.platform === 'win32' || process.platform === 'darwin';
@@ -44,9 +44,13 @@ const fileChangeTypes = {
 
 const matchesWatchedFile = (event: FileChangeEvent, packageDirectoryUris?: readonly URI[]): boolean => {
   const { uri, type } = event;
-  const patterns =
-    uri.scheme === 'file' && caseInsensitiveFilePaths ? caseInsensitiveFilePatterns : caseSensitiveFilePatterns;
-  const matchesPath = (path: string) => !path.endsWith('/') && patterns.some(pattern => pattern.match(path));
+  const ignoreCase = uri.scheme === 'file' && caseInsensitiveFilePaths;
+  const patterns = ignoreCase ? caseInsensitiveFilePatterns : caseSensitiveFilePatterns;
+  const matchesPath = (path: string) => {
+    // The patterns are relative, but workspace-wide matching receives an absolute URI path.
+    const relativePath = path.replace(/^\/+/, '');
+    return !path.endsWith('/') && patterns.some(Glob.match(ignoreCase ? relativePath.toLowerCase() : relativePath));
+  };
   // Deletes have no file type. Forward in-scope parent deletions even if no child events arrive.
   if (!packageDirectoryUris?.length) {
     return workspace.getWorkspaceFolder(uri) !== undefined && (type === 'delete' || matchesPath(uri.path));
