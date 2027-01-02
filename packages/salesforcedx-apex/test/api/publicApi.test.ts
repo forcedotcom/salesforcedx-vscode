@@ -164,6 +164,7 @@ describe('@salesforce/apex-node public API', () => {
       'formatTapReport',
       'generateCoverageReports',
       'getAggregateCodeCoverage',
+      'getApexClassIds',
       'getDebugLevels',
       'getDiagnostic',
       'getLogBody',

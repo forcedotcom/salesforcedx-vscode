@@ -18,10 +18,9 @@ import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import { isNotUndefined } from 'effect/Predicate';
-import * as Schema from 'effect/Schema';
 import { messages } from '../i18n/i18n.js';
 import { createRecord, queryRecords } from './records.js';
-import { ApexOperationError, ApexResponseDecodeError } from './schema/errors.js';
+import { ApexOperationError } from './schema/errors.js';
 import { TestSuiteMembershipSchema } from './schema/testSuites.js';
 import {
   ApexClassIdQueryResponseSchema,
@@ -90,11 +89,16 @@ const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(func
       ApexClassId: classId,
       ApexTestSuiteId: suiteId
     }
-  }).pipe(Effect.asVoid);
+  });
   yield* Effect.annotateCurrentSpan({ membership: 'added' });
 });
 
-/** Creates or extends a suite, leaving existing membership intact. */
+/**
+ * Creates or extends a suite, leaving existing membership intact.
+ *
+ * @deprecated For VS Code consumers only; standalone Apex Node callers can continue using this API. VS Code consumers
+ * should use `ApexTestService.buildSuite` from `@salesforce/vscode-services/v2`.
+ */
 export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
   connection: Connection,
   suiteName: string,
@@ -113,18 +117,6 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
           }).pipe(Effect.map(record => record.id)),
         onSome: Effect.succeed
       })
-    ),
-    Effect.flatMap(id =>
-      Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(
-        Effect.mapError(
-          cause =>
-            new ApexResponseDecodeError({
-              operation: 'buildSuite',
-              message: 'Invalid suite id',
-              cause: cause.message
-            })
-        )
-      )
     )
   );
   const [members, classes] = yield* Effect.all(
@@ -132,18 +124,15 @@ export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
     { concurrency: 'unbounded' }
   );
   const memberClassIds = HashSet.fromIterable(members.map(member => member.ApexClassId));
+  const resolvedClasses = Array.dedupeWith(
+    classes.map((classId, index) => ({ classId, className: testClasses[index] })),
+    (left, right) => left.classId === right.classId
+  );
   yield* Effect.forEach(
-    classes,
-    (classId, index) =>
-      updateSuiteMembership(
-        connection,
-        suiteId,
-        suiteName,
-        classId,
-        testClasses[index],
-        HashSet.has(memberClassIds, classId)
-      ),
-    { concurrency: 'unbounded', discard: true }
+    resolvedClasses,
+    ({ classId, className }) =>
+      updateSuiteMembership(connection, suiteId, suiteName, classId, className, HashSet.has(memberClassIds, classId)),
+    { discard: true }
   );
 });
 

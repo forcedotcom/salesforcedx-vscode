@@ -85,7 +85,7 @@ export { BuildSyncPayloadOptionsSchema, BuildAsyncPayloadOptionsSchema } from '.
 export { buildSyncPayload, buildAsyncPayload } from './testPayloads.js';
 export type { BuildSyncPayloadOptions, BuildAsyncPayloadOptions } from './schema/testPayloads.js';
 export { TestSuiteSchema, TestSuiteMembershipSchema } from './schema/testSuites.js';
-export { retrieveAllSuites, retrieveSuiteId, getTestsInSuite, buildSuite } from './testSuites.js';
+export { retrieveAllSuites, retrieveSuiteId, getTestsInSuite, getApexClassIds, buildSuite } from './testSuites.js';
 export type { TestSuite, TestSuiteMembership } from './schema/testSuites.js';
 export { createRecord, deleteRecord, updateRecord } from './records.js';
 export {
