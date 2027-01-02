@@ -7,6 +7,7 @@
 
 import { type SalesforceId } from '@salesforce/effect-schemas/branded';
 import { type Session } from '@salesforce/sf-core';
+import * as Effect from 'effect/Effect';
 import { type ExceptionBreakpointInfo } from '../breakpoints/exceptionBreakpoint';
 import { type ApexBreakpointLocation, type LineBreakpointsInTyperef } from '../breakpoints/lineBreakpoint';
 import { createExceptionBreakpoint, createLineBreakpoint, deleteBreakpoint } from './toolingBreakpoints';
@@ -81,50 +82,51 @@ export class BreakpointService {
     return lines;
   }
 
-  public async reconcileLineBreakpoints(
-    session: Session,
-    uri: string,
-    sessionId: SalesforceId,
-    clientLines: number[]
-  ): Promise<Set<number>> {
-    const knownBreakpoints = this.lineBreakpointCache.get(uri);
-    if (knownBreakpoints) {
-      for (let knownBpIdx = knownBreakpoints.length - 1; knownBpIdx >= 0; knownBpIdx--) {
-        const knownBp = knownBreakpoints[knownBpIdx];
-        if (!clientLines.includes(knownBp.line)) {
-          try {
-            await deleteBreakpoint(session, knownBp.breakpointId);
-            knownBreakpoints.splice(knownBpIdx, 1);
-          } catch {}
+  public reconcileLineBreakpoints(session: Session, uri: string, sessionId: SalesforceId, clientLines: number[]) {
+    return Effect.gen({ self: this }, function* () {
+      const knownBreakpoints = this.lineBreakpointCache.get(uri);
+      if (knownBreakpoints) {
+        for (let knownBpIdx = knownBreakpoints.length - 1; knownBpIdx >= 0; knownBpIdx--) {
+          const knownBp = knownBreakpoints[knownBpIdx];
+          if (!clientLines.includes(knownBp.line)) {
+            yield* deleteBreakpoint(session, knownBp.breakpointId).pipe(
+              Effect.tap(() => Effect.sync(() => knownBreakpoints.splice(knownBpIdx, 1))),
+              Effect.ignoreCause
+            );
+          }
         }
       }
-    }
-    for (const clientLine of clientLines) {
-      if (!knownBreakpoints?.find(knownBreakpoint => knownBreakpoint.line === clientLine)) {
-        const typeref = this.getTyperefFor(uri, clientLine);
-        if (typeref) {
-          try {
-            const breakpointId = await createLineBreakpoint(session, sessionId, typeref, clientLine);
-            this.cacheLineBreakpoint(uri, clientLine, breakpointId);
-          } catch {}
+      for (const clientLine of clientLines) {
+        if (!knownBreakpoints?.find(knownBreakpoint => knownBreakpoint.line === clientLine)) {
+          const typeref = this.getTyperefFor(uri, clientLine);
+          if (typeref) {
+            yield* createLineBreakpoint(session, sessionId, typeref, clientLine).pipe(
+              Effect.tap(breakpointId => Effect.sync(() => this.cacheLineBreakpoint(uri, clientLine, breakpointId))),
+              Effect.ignoreCause
+            );
+          }
         }
       }
-    }
-    return this.getBreakpointsFor(uri);
+      return this.getBreakpointsFor(uri);
+    });
   }
 
-  public async reconcileExceptionBreakpoints(
+  public reconcileExceptionBreakpoints(
     session: Session,
     sessionId: SalesforceId,
     info: ExceptionBreakpointInfo
-  ): Promise<void> {
-    const knownBreakpointId = this.exceptionBreakpointCache.get(info.typeref);
-    if (knownBreakpointId && info.breakMode === 'never') {
-      await deleteBreakpoint(session, knownBreakpointId);
-      this.exceptionBreakpointCache.delete(info.typeref);
-    } else if (!knownBreakpointId && info.breakMode === 'always') {
-      const createdBreakpointId = await createExceptionBreakpoint(session, sessionId, info.typeref);
-      this.exceptionBreakpointCache.set(info.typeref, createdBreakpointId);
-    }
+  ): Effect.Effect<void, Effect.Error<ReturnType<typeof deleteBreakpoint | typeof createExceptionBreakpoint>>> {
+    return Effect.gen({ self: this }, function* () {
+      const knownBreakpointId = this.exceptionBreakpointCache.get(info.typeref);
+      if (knownBreakpointId && info.breakMode === 'never') {
+        yield* deleteBreakpoint(session, knownBreakpointId);
+        this.exceptionBreakpointCache.delete(info.typeref);
+      } else if (!knownBreakpointId && info.breakMode === 'always') {
+        this.exceptionBreakpointCache.set(
+          info.typeref,
+          yield* createExceptionBreakpoint(session, sessionId, info.typeref)
+        );
+      }
+    });
   }
 }

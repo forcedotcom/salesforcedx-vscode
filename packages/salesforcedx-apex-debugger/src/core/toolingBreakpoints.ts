@@ -31,8 +31,7 @@ export const createLineBreakpoint = (session: Session, sessionId: SalesforceId, 
     fields: { SessionId: sessionId, FileName: typeref, Line: line, IsEnabled: true, Type: 'Line' }
   }).pipe(
     Effect.map(({ id }) => id),
-    requireBreakpointId,
-    Effect.runPromise
+    requireBreakpointId
   );
 
 export const deleteBreakpoint = (session: Session, breakpointId: SalesforceId) =>
@@ -42,8 +41,7 @@ export const deleteBreakpoint = (session: Session, breakpointId: SalesforceId) =
     recordId: breakpointId
   }).pipe(
     Effect.map(({ id }) => id),
-    requireBreakpointId,
-    Effect.runPromise
+    requireBreakpointId
   );
 
 export const createExceptionBreakpoint = (session: Session, sessionId: SalesforceId, typeref: string) =>
@@ -53,6 +51,5 @@ export const createExceptionBreakpoint = (session: Session, sessionId: Salesforc
     fields: { SessionId: sessionId, FileName: typeref, IsEnabled: true, Type: 'Exception' }
   }).pipe(
     Effect.map(({ id }) => id),
-    requireBreakpointId,
-    Effect.runPromise
+    requireBreakpointId
   );

@@ -13,7 +13,6 @@ import { SfCipher, SfdxHome } from '@salesforce/sf-core';
 import * as SfCoreNode from '@salesforce/sf-core/node';
 import { type OutputEvent, Source, StackFrame, type StoppedEvent, type ThreadEvent } from '@vscode/debugadapter';
 import { type DebugProtocol } from '@vscode/debugprotocol';
-import * as AsyncLock from 'async-lock';
 import * as Effect from 'effect/Effect';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
@@ -894,7 +893,6 @@ describe('Interactive debugger adapter - unit', () => {
     let breakpointGetTyperefSpy: VitestMockInstance;
     let breakpointCreateSpy: VitestMockInstance;
     let breakpointCacheSpy: VitestMockInstance;
-    let lockSpy: VitestMockInstance;
 
     beforeEach(() => {
       breakpointGetSpy = vi.spyOn(BreakpointService.prototype, 'getBreakpointsFor');
@@ -902,14 +900,13 @@ describe('Interactive debugger adapter - unit', () => {
       breakpointCreateSpy = vi.spyOn(toolingBreakpoints, 'createLineBreakpoint');
       breakpointCacheSpy = vi.spyOn(BreakpointService.prototype, 'cacheLineBreakpoint');
       vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
-      lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
     });
 
     it('Should create breakpoint', async () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(new Set<number>([1]));
+        .mockReturnValue(Effect.succeed(new Set([1])));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -918,8 +915,6 @@ describe('Interactive debugger adapter - unit', () => {
         lines: bpLines
       });
 
-      expect(lockSpy).toHaveBeenCalledTimes(1);
-      expect(lockSpy.mock.calls[0][0]).toBe('breakpoint-file:///foo.cls');
       expect(breakpointReconcileSpy).toHaveBeenCalledTimes(1);
       expect(breakpointReconcileSpy.mock.calls[0].slice(1)).toEqual(['file:///foo.cls', sessionId, bpLines]);
       expect(breakpointGetSpy).not.toHaveBeenCalled();
@@ -951,11 +946,120 @@ describe('Interactive debugger adapter - unit', () => {
       expect(adapter.getResponse(0)).toEqual(expectedResp);
     });
 
+    describe('Concurrent requests', () => {
+      const setBreakpoint = async (path: string, line: number) => {
+        const response = {} as DebugProtocol.SetBreakpointsResponse;
+        await adapter.setBreakPointsReq(response, { source: { path }, lines: [line] });
+        return response.body.breakpoints;
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('serializes requests for the same normalized file URI through the cache update', async () => {
+        const firstId = SalesforceId.make('07b000000000001');
+        const secondId = SalesforceId.make('07b000000000002');
+        const firstCreate = Promise.withResolvers<typeof firstId>();
+        const deleteBreakpoint = vi
+          .spyOn(toolingBreakpoints, 'deleteBreakpoint')
+          .mockReturnValue(Effect.succeed(firstId));
+        breakpointCreateSpy
+          .mockReturnValueOnce(Effect.promise(() => firstCreate.promise))
+          .mockReturnValueOnce(Effect.succeed(secondId));
+        adapter
+          .getBreakpointService()
+          .setValidLines(new Map([['file:///foo.cls', [{ typeref: 'foo', lines: [1, 2] }]]]), new Map());
+
+        const first = setBreakpoint('/foo.cls', 1);
+        const second = setBreakpoint('/classes/../foo.cls', 2);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(breakpointCreateSpy).toHaveBeenCalledTimes(1);
+        expect(deleteBreakpoint).not.toHaveBeenCalled();
+
+        firstCreate.resolve(firstId);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(adapter.getResponses()).toHaveLength(2);
+        const [firstBreakpoints, secondBreakpoints] = await Promise.all([first, second]);
+        expect(firstBreakpoints).toMatchObject([{ line: 1, verified: true }]);
+        expect(secondBreakpoints).toMatchObject([{ line: 2, verified: true }]);
+        expect(deleteBreakpoint.mock.calls.map(([, id]) => id)).toEqual([firstId]);
+        expect(adapter.getBreakpointService().getLineBreakpointCache().get('file:///foo.cls')).toEqual([
+          { line: 2, breakpointId: secondId }
+        ]);
+      });
+
+      it('processes a different file while the first file is still updating', async () => {
+        const firstResult = Promise.withResolvers<Set<number>>();
+        vi.spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValueOnce(Effect.succeed(new Set([2])));
+
+        const first = setBreakpoint('/foo.cls', 1);
+        const second = setBreakpoint('/bar.cls', 2);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(adapter.getResponses()).toHaveLength(1);
+        expect(await second).toMatchObject([{ line: 2, verified: true }]);
+
+        firstResult.resolve(new Set([1]));
+        expect(await first).toMatchObject([{ line: 1, verified: true }]);
+      });
+
+      it('times out only the waiter after 10 seconds and never runs its update', async () => {
+        const firstResult = Promise.withResolvers<Set<number>>();
+        const reconcile = vi
+          .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValue(Effect.succeed(new Set([3])));
+
+        const first = setBreakpoint('/foo.cls', 1);
+        const waiter = setBreakpoint('/foo.cls', 2);
+        await vi.advanceTimersByTimeAsync(9999);
+        expect(adapter.getResponses()).toHaveLength(0);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(adapter.getResponses()).toHaveLength(1);
+        expect(await waiter).toMatchObject([{ line: 2, verified: false }]);
+        expect(reconcile).toHaveBeenCalledTimes(1);
+
+        firstResult.resolve(new Set([1]));
+        expect(await first).toMatchObject([{ line: 1, verified: true }]);
+        const next = setBreakpoint('/foo.cls', 3);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reconcile.mock.calls.map(([, , , lines]) => lines)).toEqual([[1], [3]]);
+        expect(await next).toMatchObject([{ line: 3, verified: true }]);
+      });
+
+      it('releases the permit to a queued request after a failed update', async () => {
+        const firstResult = Promise.withResolvers<Set<number>>();
+        const reconcile = vi
+          .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValueOnce(Effect.succeed(new Set([2])));
+
+        const first = setBreakpoint('/foo.cls', 1);
+        const second = setBreakpoint('/foo.cls', 2);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(reconcile).toHaveBeenCalledTimes(1);
+
+        firstResult.reject(new Error('Update failed'));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(adapter.getResponses()).toHaveLength(2);
+        const [firstBreakpoints, secondBreakpoints] = await Promise.all([first, second]);
+        expect(firstBreakpoints).toMatchObject([{ line: 1, verified: false }]);
+        expect(secondBreakpoints).toMatchObject([{ line: 2, verified: true }]);
+      });
+    });
+
     it('Should not create breakpoint without source argument', async () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(bpLines as any);
+        .mockReturnValue(Effect.succeed(new Set(bpLines)));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -979,7 +1083,7 @@ describe('Interactive debugger adapter - unit', () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(bpLines as any);
+        .mockReturnValue(Effect.succeed(new Set(bpLines)));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -1111,11 +1215,9 @@ describe('Interactive debugger adapter - unit', () => {
 
   describe('Stacktrace request', () => {
     let stateSpy: Mock<ReturnType<typeof debuggerRequests.executeRequest>>;
-    let lockSpy: VitestMockInstance;
 
     beforeEach(() => {
       adapter.addRequestThread('07cFAKE');
-      lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
       stateSpy = vi.fn<ReturnType<typeof debuggerRequests.executeRequest>>().mockResolvedValue('{}');
       vi.spyOn(debuggerRequests, 'executeRequest').mockReturnValue(stateSpy);
     });
@@ -1156,8 +1258,6 @@ describe('Interactive debugger adapter - unit', () => {
         { threadId: 1 } as DebugProtocol.StackTraceArguments
       );
 
-      expect(lockSpy).toHaveBeenCalledTimes(1);
-      expect(lockSpy.mock.calls[0][0]).toBe('stacktrace');
       expect(stateSpy).toHaveBeenCalled();
       expect(stateSpy.mock.calls[0][0]).toBeInstanceOf(StateCommand);
       const response = adapter.getResponse(0) as DebugProtocol.StackTraceResponse;
@@ -1218,14 +1318,12 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     describe('Exception breakpoint request', () => {
-      let lockSpy: VitestMockInstance;
       let reconcileExceptionBreakpointSpy: VitestMockInstance;
 
       beforeEach(() => {
-        lockSpy = vi.spyOn(AsyncLock.prototype, 'acquire');
         reconcileExceptionBreakpointSpy = vi
           .spyOn(BreakpointService.prototype, 'reconcileExceptionBreakpoints')
-          .mockResolvedValue(undefined as any);
+          .mockReturnValue(Effect.void);
         vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       });
 
@@ -1240,8 +1338,6 @@ describe('Interactive debugger adapter - unit', () => {
         } as SetExceptionBreakpointsArguments;
         await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, requestArg);
 
-        expect(lockSpy).toHaveBeenCalledTimes(1);
-        expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
@@ -1264,8 +1360,6 @@ describe('Interactive debugger adapter - unit', () => {
 
         await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, requestArg);
 
-        expect(lockSpy).toHaveBeenCalledTimes(1);
-        expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
@@ -1288,8 +1382,6 @@ describe('Interactive debugger adapter - unit', () => {
 
         await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, requestArg);
 
-        expect(lockSpy).toHaveBeenCalledTimes(1);
-        expect(lockSpy.mock.calls[0][0]).toBe('exception-breakpoint');
         expect(reconcileExceptionBreakpointSpy).toHaveBeenCalledTimes(1);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0]).toHaveLength(3);
         expect(reconcileExceptionBreakpointSpy.mock.calls[0][1]).toBe(sessionId);
@@ -1300,7 +1392,6 @@ describe('Interactive debugger adapter - unit', () => {
       it('Should not call breakpoint service with undefined request args', async () => {
         await adapter.customRequest(EXCEPTION_BREAKPOINT_REQUEST, {} as DebugProtocol.Response, undefined);
 
-        expect(lockSpy).not.toHaveBeenCalled();
         expect(reconcileExceptionBreakpointSpy).not.toHaveBeenCalled();
       });
 
@@ -1311,7 +1402,6 @@ describe('Interactive debugger adapter - unit', () => {
           {} as SetExceptionBreakpointsArguments
         );
 
-        expect(lockSpy).not.toHaveBeenCalled();
         expect(reconcileExceptionBreakpointSpy).not.toHaveBeenCalled();
       });
     });
