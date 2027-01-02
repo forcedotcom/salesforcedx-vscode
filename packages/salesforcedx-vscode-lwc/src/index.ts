@@ -35,6 +35,7 @@ import { createLwcCommand } from './commands/createLwc';
 import { renameLwcCommand } from './commands/renameLwc';
 import { log } from './constants';
 import { detectWorkspaceType } from './detectWorkspaceTypeVscode';
+import { getPackageDirectoryUris } from './getPackageDirectoryUris';
 import { createLanguageClient } from './languageClient';
 import LwcLspStatusBarItem from './lwcLspStatusBarItem';
 import { nls } from './messages';
@@ -74,17 +75,6 @@ const createLanguageClientEffect = (
     },
     catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
   });
-
-const getPackageDirectoryUris = Effect.fn('lwc:getPackageDirectoryUris')(function* () {
-  const api = yield* (yield* ExtensionProviderService).getServicesApi;
-  return yield* api.v2.services.ProjectService.use(service => service.getSfProject()).pipe(
-    Effect.flatMap(project => Effect.try(() => project.getPackageDirectories())),
-    Effect.flatMap(directories =>
-      Effect.forEach(directories, dir => api.v2.services.FsService.use(service => service.toUri(dir.fullPath)))
-    ),
-    Effect.orElseSucceed(() => undefined)
-  );
-});
 
 export const activate = async (extensionContext: ExtensionContext) => {
   // Initialize services layer first so ChannelService and other services are available throughout activation.
