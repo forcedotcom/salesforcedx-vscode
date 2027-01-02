@@ -1664,9 +1664,6 @@ importers:
       '@salesforce/vscode-services':
         specifier: '*'
         version: link:../salesforcedx-vscode-services-types
-      antlr4ts:
-        specifier: ^0.5.0-alpha.3
-        version: 0.5.0-alpha.4
       effect:
         specifier: ^4.2.2
         version: 4.2.2
