@@ -130,7 +130,7 @@ it('autofixes both comparisons without changing hover fallback or narrowing', ()
     types: []
   };
   const host = ts.createCompilerHost(compilerOptions);
-  host.readFile = path => (path === filename ? output : ts.sys.readFile(path));
+  host.readFile = path => (ts.sys.resolvePath(path) === ts.sys.resolvePath(filename) ? output : ts.sys.readFile(path));
   let javascript: string | undefined;
   const { diagnostics } = ts.createProgram([filename], compilerOptions, host).emit(undefined, (_path, text) => {
     javascript = text;
