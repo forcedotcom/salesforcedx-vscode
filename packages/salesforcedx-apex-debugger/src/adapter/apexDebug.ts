@@ -32,6 +32,7 @@ import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import { constUndefined } from 'effect/Function';
 import * as Option from 'effect/Option';
 import { isError, isNull, isTagged } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
@@ -104,7 +105,10 @@ export type SetExceptionBreakpointsArguments = {
   exceptionInfo: ExceptionBreakpointInfo;
 };
 
-export const toCommaSeparatedString = (values?: string[]): string => Arr.dedupe(values ?? []).join(',');
+const toCommaSeparatedString = (values?: string[]): string => Arr.dedupe(values ?? []).join(',');
+
+const hasStackFrames = (response: DebuggerResponse): boolean =>
+  response.stateResponse?.state?.stack?.stackFrame?.length > 0;
 
 export class ApexDebugStackFrameInfo {
   public readonly requestId: string;
@@ -242,6 +246,7 @@ export type VariableContainer = {
 type ScopeType = 'local' | 'static' | 'global';
 
 export class ScopeContainer implements VariableContainer {
+  public getNumberOfChildren: VariableContainer['getNumberOfChildren'] = constUndefined;
   private type: ScopeType;
   private frameInfo: ApexDebugStackFrameInfo;
 
@@ -286,10 +291,6 @@ export class ScopeContainer implements VariableContainer {
         return new ApexVariable(value, variableKind, variableReference, session.getNumberOfChildren(variableReference));
       })
     );
-  }
-
-  public getNumberOfChildren(): number | undefined {
-    return undefined;
   }
 }
 
@@ -383,6 +384,7 @@ export class MapReferenceContainer extends ObjectReferenceContainer {
 }
 
 export class MapTupleContainer implements VariableContainer {
+  public getNumberOfChildren: VariableContainer['getNumberOfChildren'] = constUndefined;
   private tuple: Tuple;
   private requestId: string;
 
@@ -448,10 +450,6 @@ export class MapTupleContainer implements VariableContainer {
     }
 
     return variables;
-  }
-
-  public getNumberOfChildren(): number | undefined {
-    return undefined;
   }
 }
 
@@ -600,7 +598,7 @@ export class ApexDebug extends LoggingDebugSession {
           return this.sendResponse(response);
         }
         this.requestConfig.instanceUrl = credentials.value.instanceUrl;
-        this.requestConfig.accessToken = credentials.value.accessToken;
+        this.requestConfig.accessToken = Redacted.value(credentials.value.accessToken);
       } else {
         const session = await resolveOrg({ default: true }, args.salesforceProject).pipe(
           Effect.flatMap(org => Sessions.use(sessions => sessions.session(org))),
@@ -639,7 +637,12 @@ export class ApexDebug extends LoggingDebugSession {
       if (Option.isSome(credentials)) {
         const { instanceUrl, accessToken } = credentials.value;
         this.toolingSession = await runtime.runPromise(
-          Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl: new URL(instanceUrl), accessToken }))
+          Sessions.use(sessions =>
+            sessions.sessionFromAccessToken({
+              instanceUrl: new URL(instanceUrl),
+              accessToken: Redacted.value(accessToken)
+            })
+          )
         );
       }
       if (Option.isSome(apiVersion)) {
@@ -965,7 +968,7 @@ export class ApexDebug extends LoggingDebugSession {
       });
       const stateRespObj: DebuggerResponse = JSON.parse(stateResponse);
       const clientFrames: StackFrame[] = [];
-      if (this.hasStackFrames(stateRespObj)) {
+      if (hasStackFrames(stateRespObj)) {
         const serverFrames = stateRespObj.stateResponse.state.stack.stackFrame;
         for (let i = 0; i < serverFrames.length; i++) {
           const sourceUriString = this.myBreakpointService.getSourcePathFromTyperef(serverFrames[i].typeRef);
@@ -1004,10 +1007,6 @@ export class ApexDebug extends LoggingDebugSession {
       response.message = error.message;
     }
     this.sendResponse(response);
-  }
-
-  private hasStackFrames(response: DebuggerResponse): boolean {
-    return response.stateResponse?.state?.stack?.stackFrame?.length > 0;
   }
 
   protected async customRequest(command: string, response: DebugProtocol.Response, args: any): Promise<void> {

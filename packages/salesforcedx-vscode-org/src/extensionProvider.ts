@@ -30,10 +30,11 @@ export const buildAllServicesLayer = (context: ExtensionContext) =>
     Layer.unwrap
   );
 
-let AllServicesLayer: ReturnType<typeof buildAllServicesLayer>;
+// eslint-disable-next-line functional/no-let -- VS Code supplies the context during activation, before the runtime is used.
+let allServicesLayer: ReturnType<typeof buildAllServicesLayer>;
 
 export const setAllServicesLayer = (layer: ReturnType<typeof buildAllServicesLayer>) => {
-  AllServicesLayer = layer;
+  allServicesLayer = layer;
 };
 
 /**
@@ -47,17 +48,22 @@ type OrgRuntime = ManagedRuntime.ManagedRuntime<
   OrgRuntimeContext,
   Layer.Error<ReturnType<typeof buildAllServicesLayer>>
 >;
-let _orgRuntime: OrgRuntime | undefined;
-export const getOrgRuntime = (): OrgRuntime => (_orgRuntime ??= ManagedRuntime.make(AllServicesLayer));
+// eslint-disable-next-line functional/no-let -- The runtime is created on first use and cleared after disposal.
+let orgRuntime: OrgRuntime | undefined;
+
+export const getOrgRuntime = (): OrgRuntime => (orgRuntime ??= ManagedRuntime.make(allServicesLayer));
 
 export const disposeOrgRuntime = async (): Promise<void> => {
-  if (_orgRuntime) {
-    await _orgRuntime.dispose();
-    _orgRuntime = undefined;
+  const runtime = orgRuntime;
+  if (runtime) {
+    await runtime.dispose();
+    if (orgRuntime === runtime) {
+      orgRuntime = undefined;
+    }
   }
 };
 
-/** Reset cached runtime. Used by tests when AllServicesLayer changes between tests. */
+/** Reset the cached runtime when the services layer changes between tests. */
 export const resetOrgRuntimeForTesting = (): void => {
-  _orgRuntime = undefined;
+  orgRuntime = undefined;
 };

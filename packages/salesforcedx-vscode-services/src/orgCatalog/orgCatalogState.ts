@@ -253,16 +253,18 @@ const makeOrgCatalogState = Effect.gen(function* () {
       yield* Queue.take(persistenceRequests);
       yield* Effect.sleep(Duration.millis(250));
       yield* Queue.clear(persistenceRequests);
-      const pendingOrgIds = yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>());
-      yield* Effect.forEach(pendingOrgIds, persistOrg, { concurrency: 1, discard: true });
+      yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>()).pipe(
+        Effect.flatMap(Effect.forEach(persistOrg, { concurrency: 1, discard: true }))
+      );
     })
   ).pipe(Effect.forkScoped);
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       yield* Fiber.interrupt(persistenceWorker);
-      const pendingOrgIds = yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>());
-      yield* Effect.forEach(pendingOrgIds, persistOrg, { concurrency: 1, discard: true });
+      yield* Ref.getAndSet(dirtyOrgIds, HashSet.empty<OrgId>()).pipe(
+        Effect.flatMap(Effect.forEach(persistOrg, { concurrency: 1, discard: true }))
+      );
       yield* Queue.shutdown(persistenceRequests);
     })
   );

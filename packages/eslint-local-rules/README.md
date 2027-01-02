@@ -171,7 +171,11 @@ Note: Immediately-invoked `Effect.fn` calls (e.g. `Effect.fn('x')(function* (){}
 
 ### inline-single-use-yield-binding
 
-Reports a single-use `const x = yield* e` when its only reference is in the immediately following `return x`, `return f(x, ...)`, or `yield* f(x, ...)`. The rule uses ESLint scope references, not Effect types. Only `return x` is autofixed: rewriting the call-argument cases as pipes requires knowing whether `f` is pure (`Effect.map`) or Effect-returning (`Effect.flatMap`), so those stay report-only for a human to rewrite. Comments outside the initializer in the removed declaration or between the binding and its use prevent autofix. Do not fix by nesting — `f(yield* e)` reads the callee before the yield runs; rewrite as a pipe instead.
+Reports a single-use `const x = yield* e` when the next statement returns `x` directly or passes it as the first argument to a call. Calls can appear in an initializer, return, or expression statement, with or without `yield*`. An initializer must declare one variable and pass `x` as the sole argument.
+
+Alongside bare function calls, the rule checks statically named methods on value imports of `Effect` from `effect` or namespace imports from `effect/Effect`, including aliases. It uses ESLint scope references and intentionally skips unrelated or shadowed receivers, dynamic method names, non-adjacent uses, and bindings read more than once.
+
+Only `return x` is autofixed, and only if removing the declaration preserves comments. Call reports require a manual pipe rewrite using `Effect.map` for pure calls or `Effect.flatMap` for Effect-returning calls. Nesting as `f(yield* e)` reads the callee before the yield runs.
 
 **Bad:**
 
@@ -213,6 +217,12 @@ yield* getInputs.pipe(Effect.flatMap(run));
 ```
 
 Unlike the Effect Language Service's `returnEffectInGen`, this rule handles a local bound to the *yielded value*, not an un-run `Effect` returned from a generator.
+
+### no-single-use-local-const
+
+Reports local `const` values with exactly one runtime read, including delayed reads and reads in nested scopes. Requires TypeScript type information to exclude function values. Skips `for-in` and `for-of` bindings and cases reported by `inline-single-use-yield-binding`. Has no autofix and leaves unread bindings to `no-unused-vars`.
+
+Registered but disabled. When enabling it, scope it to `packages/*/src`, excluding tests and scripts.
 
 ### no-nested-effect-gen-catch-tags
 
