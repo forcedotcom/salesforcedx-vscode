@@ -221,19 +221,17 @@ const mergeRelationshipFieldsIntoRow = (
     row[prefix] = value;
     return;
   }
-  const keys = Object.keys(value).filter(k => k !== 'attributes');
-  if (keys.length === 0) {
-    return;
-  }
-  for (const nk of keys) {
-    const nv = value[nk];
-    const path = `${prefix}.${nk}`;
-    if (isNestedRelationshipObject(nv)) {
-      mergeRelationshipFieldsIntoRow(row, path, nv, depthRemaining - 1);
-    } else {
-      row[path] = nv;
+  Object.entries(value).forEach(([key, nestedValue]) => {
+    if (key === 'attributes') {
+      return;
     }
-  }
+    const path = `${prefix}.${key}`;
+    if (isNestedRelationshipObject(nestedValue)) {
+      mergeRelationshipFieldsIntoRow(row, path, nestedValue, depthRemaining - 1);
+    } else {
+      row[path] = nestedValue;
+    }
+  });
 };
 
 /** Collects dotted field paths for relationship objects (field discovery). */
@@ -251,19 +249,17 @@ const collectRelationshipFieldPaths = (
     addField(prefix);
     return;
   }
-  const keys = Object.keys(value).filter(k => k !== 'attributes');
-  if (keys.length === 0) {
-    return;
-  }
-  for (const nk of keys) {
-    const nv = value[nk];
-    const path = `${prefix}.${nk}`;
-    if (isNestedRelationshipObject(nv)) {
-      collectRelationshipFieldPaths(path, nv, addField, depthRemaining - 1);
+  Object.entries(value).forEach(([key, nestedValue]) => {
+    if (key === 'attributes') {
+      return;
+    }
+    const path = `${prefix}.${key}`;
+    if (isNestedRelationshipObject(nestedValue)) {
+      collectRelationshipFieldPaths(path, nestedValue, addField, depthRemaining - 1);
     } else {
       addField(path);
     }
-  }
+  });
 };
 
 /**
@@ -282,16 +278,16 @@ const flattenRecordWithSubQueryDepth = (
   const baseRow: Record<string, unknown> = {};
   const subQueryExpansions: Record<string, unknown>[][] = [];
 
-  for (const [key, value] of Object.entries(record)) {
+  Object.entries(record).forEach(([key, value]) => {
     if (key === 'attributes') {
-      continue;
+      return;
     }
     const pathPrefix = keyPrefix ? `${keyPrefix}.${key}` : key;
 
     if (isSubQueryResult(value)) {
       if (depthRemaining <= 0) {
         baseRow[pathPrefix] = value;
-        continue;
+        return;
       }
       if (value.records.length > 0) {
         const expandedRows = value.records
@@ -305,9 +301,9 @@ const flattenRecordWithSubQueryDepth = (
       // with undefined sub-columns, which display as empty strings.
     } else if (isObject(value)) {
       // Flatten relationship objects into dot-notation columns (multi-level)
-      for (const [nestedKey, nestedValue] of Object.entries(value)) {
+      Object.entries(value).forEach(([nestedKey, nestedValue]) => {
         if (nestedKey === 'attributes') {
-          continue;
+          return;
         }
         const nestedPathPrefix = `${pathPrefix}.${nestedKey}`;
         if (isNestedRelationshipObject(nestedValue)) {
@@ -315,35 +311,14 @@ const flattenRecordWithSubQueryDepth = (
         } else {
           baseRow[nestedPathPrefix] = nestedValue;
         }
-      }
+      });
     } else {
       baseRow[pathPrefix] = value;
     }
-  }
+  });
 
-  if (subQueryExpansions.length === 0) {
-    return [baseRow];
-  }
-
-  // Total rows = 1 + sum of (each sub-query's overflow = length - 1)
-  const totalRows = subQueryExpansions.reduce((sum, exp) => sum + exp.length - 1, 1);
-
-  // Allocate the grid. Row 0 starts with the parent fields.
-  const grid: Record<string, unknown>[] = Array.from({ length: totalRows }, () => ({}));
-  Object.assign(grid[0], baseRow);
-
-  // Place each sub-query: element[0] → row 0, overflow elements → consecutive rows
-  // starting immediately after all previous sub-queries' overflow rows.
-  let overflowStart = 1;
-  for (const expansion of subQueryExpansions) {
-    Object.assign(grid[0], expansion[0]);
-    for (let j = 1; j < expansion.length; j++) {
-      Object.assign(grid[overflowStart + j - 1], expansion[j]);
-    }
-    overflowStart += expansion.length - 1;
-  }
-
-  return grid;
+  subQueryExpansions.forEach(([firstRow]) => Object.assign(baseRow, firstRow));
+  return [baseRow, ...subQueryExpansions.flatMap(expansion => expansion.slice(1))];
 };
 
 const flattenRecord = (record: Record<string, unknown>): Record<string, unknown>[] =>
@@ -368,13 +343,10 @@ const collectSubQueryFieldPaths = (
     addField(prefix);
     return;
   }
-  for (const subRecord of value.records) {
-    if (!isObject(subRecord)) {
-      continue;
-    }
-    for (const [subKey, subValue] of Object.entries(subRecord)) {
+  value.records.filter(isObject).forEach(subRecord => {
+    Object.entries(subRecord).forEach(([subKey, subValue]) => {
       if (subKey === 'attributes') {
-        continue;
+        return;
       }
       const pathPrefix = `${prefix}.${subKey}`;
       if (isSubQueryResult(subValue)) {
@@ -382,8 +354,8 @@ const collectSubQueryFieldPaths = (
       } else {
         addFieldPathForValue(pathPrefix, subValue, addField);
       }
-    }
-  }
+    });
+  });
 };
 
 /**
@@ -398,82 +370,68 @@ const collectSubQueryFieldPaths = (
  */
 const getAllFlattenedFields = (records: Record<string, unknown>[]): string[] => {
   // Pass 1: stable key order + relationship/sub-query detection
-  const baseOrder: string[] = [];
-  const seenBase = new Set<string>();
+  const baseOrder = new Set<string>();
   const relationshipKeys = new Set<string>();
   const subQueryKeys = new Set<string>();
 
-  for (const record of records) {
-    for (const [key, value] of Object.entries(record)) {
+  records.forEach(record => {
+    Object.entries(record).forEach(([key, value]) => {
       if (key === 'attributes') {
-        continue;
+        return;
       }
-      if (!seenBase.has(key)) {
-        baseOrder.push(key);
-        seenBase.add(key);
-      }
+      baseOrder.add(key);
       if (isSubQueryResult(value)) {
         subQueryKeys.add(key);
       } else if (isObject(value)) {
         relationshipKeys.add(key);
       }
-    }
-  }
+    });
+  });
 
   // Pass 2: expand relationship/sub-query keys; emit plain keys as-is
-  const fieldOrder: string[] = [];
-  const seenFields = new Set<string>();
-
+  const fieldOrder = new Set<string>();
   const addField = (name: string): void => {
-    if (!seenFields.has(name)) {
-      fieldOrder.push(name);
-      seenFields.add(name);
-    }
+    fieldOrder.add(name);
   };
 
-  for (const key of baseOrder) {
+  baseOrder.forEach(key => {
     if (subQueryKeys.has(key)) {
       // Expand sub-record fields from every sub-query result for this key
-      for (const record of records) {
+      records.forEach(record => {
         const value = record[key];
         if (isSubQueryResult(value)) {
           collectSubQueryFieldPaths(key, value, addField, SUBQUERY_FLATTEN_MAX_DEPTH);
         }
-      }
+      });
     } else if (relationshipKeys.has(key)) {
-      for (const record of records) {
+      records.forEach(record => {
         const value = record[key];
         if (isObject(value)) {
-          for (const nestedKey of Object.keys(value)) {
-            if (nestedKey === 'attributes') {
-              continue;
+          Object.entries(value).forEach(([nestedKey, nestedValue]) => {
+            if (nestedKey !== 'attributes') {
+              addFieldPathForValue(`${key}.${nestedKey}`, nestedValue, addField);
             }
-            const pathPrefix = `${key}.${nestedKey}`;
-            addFieldPathForValue(pathPrefix, value[nestedKey], addField);
-          }
+          });
         }
-      }
+      });
     } else {
       addField(key);
     }
-  }
+  });
 
-  return fieldOrder;
+  return [...fieldOrder];
 };
 
 /** Top-level sub-query keys become column prefixes (`Contacts.` …) for CSV parent vs child columns. */
 const getSubQueryKeyPrefixesFromRecords = (records: Record<string, unknown>[]): string[] => {
   const prefixes = new Set<string>();
-  for (const record of records) {
-    for (const [key, value] of Object.entries(record)) {
-      if (key === 'attributes') {
-        continue;
-      }
-      if (isSubQueryResult(value)) {
+  records.forEach(record => {
+    Object.entries(record).forEach(([key, value]) => {
+      if (key !== 'attributes' && isSubQueryResult(value)) {
         prefixes.add(`${key}.`);
       }
-    }
-  }
+    });
+  });
   return [...prefixes];
 };
 
@@ -490,16 +448,13 @@ const fillParentColumnsForCsvChunk = (
   const carry: Record<string, unknown> = {};
   return chunk.map(row => {
     const out = { ...row };
-    for (const field of parentFields) {
-      if (isEmptyCsvCell(out[field]) && !isEmptyCsvCell(carry[field])) {
-        out[field] = carry[field];
-      }
-    }
-    for (const field of parentFields) {
+    parentFields.forEach(field => {
       if (!isEmptyCsvCell(out[field])) {
         carry[field] = out[field];
+      } else if (!isEmptyCsvCell(carry[field])) {
+        out[field] = carry[field];
       }
-    }
+    });
     return out;
   });
 };

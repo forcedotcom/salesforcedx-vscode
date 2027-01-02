@@ -10,7 +10,8 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import type { SoqlItemContext } from '@salesforce/soql-language-server';
-import type { SObject, SObjectField } from '@salesforce/vscode-services/v2';
+import type { SObjectField } from '@salesforce/vscode-services/v2';
+import * as Arr from 'effect/Array';
 import * as Console from 'effect/Console';
 import * as Effect from 'effect/Effect';
 import { isString } from 'effect/Predicate';
@@ -26,187 +27,122 @@ const EXPANDABLE_ITEM_PATTERN = /__([A-Z_]+)/;
 export const middleware: Middleware = {
   provideCompletionItem: async (document, position, context, token, next) => {
     const items = (await next(document, position, context, token)) as ProtocolCompletionItem[];
-    return expandPlaceholders(await filterByContext(items));
+    return Effect.filter(items, matchesCompletionContext).pipe(
+      Effect.flatMap(Effect.forEach(expandPlaceholder)),
+      Effect.map(Arr.flatten),
+      getSoqlRuntime().runPromise
+    );
   }
-};
-
-const filterByContext = async (items: ProtocolCompletionItem[]): Promise<ProtocolCompletionItem[]> => {
-  const filteredItems: ProtocolCompletionItem[] = [];
-
-  for (const item of items) {
-    if (
-      !EXPANDABLE_ITEM_PATTERN.test(getLabelString(item)) &&
-      item?.data?.soqlContext?.sobjectName &&
-      item?.data?.soqlContext?.fieldName
-    ) {
-      const objMetadata = await safeRetrieveSObject(item.data.soqlContext.sobjectName);
-      if (objMetadata) {
-        const fieldMeta = objMetadata.fields.find(field => field.name === item.data.soqlContext.fieldName);
-        if (fieldMeta && !objectFieldMatchesSOQLContext(fieldMeta, item.data.soqlContext)) {
-          continue;
-        }
-      }
-    }
-
-    filteredItems.push(item);
-  }
-
-  return filteredItems;
 };
 
 const getLabelString = (item: ProtocolCompletionItem): string => (isString(item.label) ? item.label : item.label.label);
 
-const expandPlaceholders = async (items: ProtocolCompletionItem[]): Promise<ProtocolCompletionItem[]> => {
-  const expandedItems = [...items];
-
-  for (const [index, item] of items.entries()) {
-    const parsedCommand = getLabelString(item).match(EXPANDABLE_ITEM_PATTERN);
-    if (parsedCommand) {
-      const commandName = parsedCommand[1];
-
-      const handler = expandFunctions[commandName];
-      if (handler) {
-        expandedItems.splice(index, 1, ...(await handler(item?.data?.soqlContext ?? {})));
-      } else {
-        Console.error(`Unknown SOQL LSP completion command ${commandName}!`).pipe(Effect.runSync);
-      }
-    }
+const matchesCompletionContext = Effect.fnUntraced(function* (item: ProtocolCompletionItem) {
+  const soqlContext = item.data?.soqlContext;
+  if (EXPANDABLE_ITEM_PATTERN.test(getLabelString(item)) || !soqlContext?.sobjectName || !soqlContext.fieldName) {
+    return true;
   }
+  const objMetadata = yield* safeRetrieveSObject(soqlContext.sobjectName);
+  const fieldMeta = objMetadata?.fields.find(field => field.name === soqlContext.fieldName);
+  return !fieldMeta || objectFieldMatchesSOQLContext(fieldMeta, soqlContext);
+});
 
-  return expandedItems;
-};
-
-const expandFunctions: {
-  [key: string]: (soqlContext: SoqlItemContext) => Promise<ProtocolCompletionItem[]>;
-} = {
-  SOBJECTS_PLACEHOLDER: async (): Promise<ProtocolCompletionItem[]> => {
-    try {
-      const sobjectNames = await getSoqlRuntime().runPromise(listSObjectNamesEffect);
-
-      return sobjectNames.map(objName => {
-        const item = new ProtocolCompletionItem(objName);
-        item.kind = CompletionItemKind.Class;
-        return item;
-      });
-    } catch {
-      return [];
-    }
-  },
-
-  SOBJECT_FIELDS_PLACEHOLDER: async (soqlContext: SoqlItemContext): Promise<ProtocolCompletionItem[]> => {
-    const objMetadata = await safeRetrieveSObject(soqlContext.sobjectName);
-    if (!objMetadata) {
-      return [];
-    }
-
-    const sobjectFields = objMetadata.fields.reduce((fieldItems, field) => {
-      if (!objectFieldMatchesSOQLContext(field, soqlContext)) {
-        return fieldItems;
-      }
-      return [...fieldItems, ...newFieldCompletionItems(field, soqlContext)];
-    }, [] as ProtocolCompletionItem[]);
-    return sobjectFields;
-  },
-
-  RELATIONSHIPS_PLACEHOLDER: async (soqlContext: SoqlItemContext): Promise<ProtocolCompletionItem[]> => {
-    const objMetadata = await safeRetrieveSObject(soqlContext.sobjectName);
-    if (!objMetadata) {
-      return [];
-    }
-
-    const sobjectFields = objMetadata.childRelationships.reduce((fieldItems, childRelationship) => {
-      if (!childRelationship.relationshipName) {
-        return fieldItems;
-      }
-
-      fieldItems.push(
-        newCompletionItem(
-          `${childRelationship.relationshipName}`,
-          childRelationship.relationshipName,
-          CompletionItemKind.Class,
-          { detail: childRelationship.childSObject }
-        )
-      );
-
-      return fieldItems;
-    }, [] as ProtocolCompletionItem[]);
-    return sobjectFields;
-  },
-
-  RELATIONSHIP_FIELDS_PLACEHOLDER: async (soqlContext: SoqlItemContext): Promise<ProtocolCompletionItem[]> => {
-    const parentObject = await safeRetrieveSObject(soqlContext.sobjectName);
-    if (!parentObject) {
-      return [];
-    }
-
-    const relationship = parentObject.childRelationships.find(
-      rel => rel.relationshipName === soqlContext.relationshipName
-    );
-
-    if (!relationship) {
-      return [];
-    }
-
-    const objMetadata = await safeRetrieveSObject(relationship?.childSObject);
-    if (!objMetadata) {
-      return [];
-    }
-
-    const sobjectFields = objMetadata.fields.reduce((fieldItems, field) => {
-      if (!objectFieldMatchesSOQLContext(field, soqlContext)) {
-        return fieldItems;
-      }
-      return [...fieldItems, ...newFieldCompletionItems(field, soqlContext)];
-    }, [] as ProtocolCompletionItem[]);
-    return sobjectFields;
-  },
-
-  LITERAL_VALUES_FOR_FIELD: async (soqlContext: SoqlItemContext): Promise<ProtocolCompletionItem[]> => {
-    const objMetadata = await safeRetrieveSObject(soqlContext.sobjectName);
-    if (!objMetadata || !soqlContext.fieldName) {
-      return [];
-    }
-
-    let items: ProtocolCompletionItem[] = [];
-    const fieldMeta = objMetadata.fields.find(field => field.name === soqlContext.fieldName);
-    if (fieldMeta) {
-      if (['picklist', 'multipicklist'].includes(fieldMeta.type) && fieldMeta?.picklistValues) {
-        items = items.concat(
-          fieldMeta.picklistValues
-            .filter(v => v.active)
-            .map(v =>
-              newCompletionItem(
-                v.value,
-
-                `'${v.value}'`,
-                CompletionItemKind.Value
-              )
-            )
-        );
-      }
-    }
-
-    return items;
+const expandPlaceholder = Effect.fnUntraced(function* (item: ProtocolCompletionItem) {
+  const commandName = getLabelString(item).match(EXPANDABLE_ITEM_PATTERN)?.[1];
+  if (!commandName) {
+    return [item];
   }
-};
+  const handler = expandFunctions.get(commandName);
+  if (handler) {
+    return yield* handler(item.data?.soqlContext ?? {});
+  }
+  yield* Console.error(`Unknown SOQL LSP completion command ${commandName}!`);
+  return [item];
+});
 
-const safeRetrieveSObject = async (sobjectName?: string): Promise<SObject | undefined> => {
+const safeRetrieveSObject = Effect.fnUntraced(function* (sobjectName?: string) {
   if (!sobjectName) {
-    Console.error('Missing `sobjectName` from SOQL completion context!').pipe(Effect.runSync);
+    yield* Console.error('Missing `sobjectName` from SOQL completion context!');
     return undefined;
   }
-  return getSoqlRuntime().runPromise(
-    Effect.gen(function* () {
-      const api = yield* (yield* ExtensionProviderService).getServicesApi;
-      const metadataDescribe = yield* api.v2.services.MetadataDescribeService;
-      const transmogrifier = yield* api.v2.services.TransmogrifierService;
-      return yield* metadataDescribe.describeCustomObject(sobjectName).pipe(
-        Effect.flatMap(transmogrifier.toMinimalSObject),
-        Effect.orElseSucceed(() => undefined)
-      );
-    })
+  const api = yield* (yield* ExtensionProviderService).getServicesApi;
+  const metadataDescribe = yield* api.v2.services.MetadataDescribeService;
+  const transmogrifier = yield* api.v2.services.TransmogrifierService;
+  return yield* metadataDescribe.describeCustomObject(sobjectName).pipe(
+    Effect.flatMap(transmogrifier.toMinimalSObject),
+    Effect.orElseSucceed(() => undefined)
   );
-};
+});
+
+const expandFunctions = new Map(
+  Object.entries({
+    SOBJECTS_PLACEHOLDER: () =>
+      listSObjectNamesEffect.pipe(
+        Effect.map(sobjectNames =>
+          sobjectNames.map(objName => {
+            const item = new ProtocolCompletionItem(objName);
+            item.kind = CompletionItemKind.Class;
+            return item;
+          })
+        ),
+        Effect.catchCause(() => Effect.succeed([]))
+      ),
+
+    SOBJECT_FIELDS_PLACEHOLDER: Effect.fnUntraced(function* (soqlContext: SoqlItemContext) {
+      const objMetadata = yield* safeRetrieveSObject(soqlContext.sobjectName);
+      if (!objMetadata) {
+        return [];
+      }
+
+      return objMetadata.fields.flatMap(field => newFieldCompletionItems(field, soqlContext));
+    }),
+
+    RELATIONSHIPS_PLACEHOLDER: Effect.fnUntraced(function* (soqlContext: SoqlItemContext) {
+      const objMetadata = yield* safeRetrieveSObject(soqlContext.sobjectName);
+      if (!objMetadata) {
+        return [];
+      }
+
+      return objMetadata.childRelationships.flatMap(({ relationshipName, childSObject }) =>
+        relationshipName
+          ? [newCompletionItem(relationshipName, relationshipName, CompletionItemKind.Class, { detail: childSObject })]
+          : []
+      );
+    }),
+
+    RELATIONSHIP_FIELDS_PLACEHOLDER: Effect.fnUntraced(function* (soqlContext: SoqlItemContext) {
+      const parentObject = yield* safeRetrieveSObject(soqlContext.sobjectName);
+      const relationship = parentObject?.childRelationships.find(
+        rel => rel.relationshipName === soqlContext.relationshipName
+      );
+      if (!relationship) {
+        return [];
+      }
+
+      const objMetadata = yield* safeRetrieveSObject(relationship.childSObject);
+      if (!objMetadata) {
+        return [];
+      }
+
+      return objMetadata.fields.flatMap(field => newFieldCompletionItems(field, soqlContext));
+    }),
+
+    LITERAL_VALUES_FOR_FIELD: Effect.fnUntraced(function* (soqlContext: SoqlItemContext) {
+      const objMetadata = yield* safeRetrieveSObject(soqlContext.sobjectName);
+      if (!objMetadata || !soqlContext.fieldName) {
+        return [];
+      }
+
+      const fieldMeta = objMetadata.fields.find(field => field.name === soqlContext.fieldName);
+      if (!fieldMeta?.picklistValues || !['picklist', 'multipicklist'].includes(fieldMeta.type)) {
+        return [];
+      }
+      return fieldMeta.picklistValues
+        .filter(v => v.active)
+        .map(v => newCompletionItem(v.value, `'${v.value}'`, CompletionItemKind.Value));
+    })
+  })
+);
 
 const objectFieldMatchesSOQLContext = (field: SObjectField, soqlContext: SoqlItemContext) =>
   (field.aggregatable || !soqlContext.onlyAggregatable) &&
@@ -232,6 +168,9 @@ const newCompletionItem = (
 };
 
 const newFieldCompletionItems = (field: SObjectField, soqlContext: SoqlItemContext): ProtocolCompletionItem[] => {
+  if (!objectFieldMatchesSOQLContext(field, soqlContext)) {
+    return [];
+  }
   const fieldItems = [];
   const fieldNameLowercase = field.name.toLowerCase();
   const isPreferredItem = soqlContext.mostLikelyItems?.some(f => f.toLowerCase() === fieldNameLowercase);

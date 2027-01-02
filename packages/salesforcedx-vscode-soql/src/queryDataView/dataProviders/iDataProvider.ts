@@ -10,6 +10,6 @@ import type { JsonObject } from '../../json';
 export type DataProvider = {
   fileExtension: string;
   documentName: string;
-  getFileName(): string;
-  getFileContent(query: string, data: JsonObject[]): string;
+  getFileName: () => string;
+  getFileContent: (query: string, data: JsonObject[]) => string;
 };
