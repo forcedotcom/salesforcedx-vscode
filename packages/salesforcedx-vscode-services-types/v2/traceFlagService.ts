@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { ConnectionError } from './connectionService.js';
+import type { InactiveOrgOperationError } from './errors.js';
 import type { QueryPageError } from './queryService.js';
 import type {
   DebugLevelCreateError,
@@ -23,6 +24,7 @@ import type * as PubSub from 'effect/PubSub';
 import type * as Schema from 'effect/Schema';
 
 export type TraceFlagReadError = ConnectionError | QueryPageError | Schema.SchemaError | TraceFlagNotFoundError;
+type TraceFlagConnectionError = ConnectionError | InactiveOrgOperationError;
 export type TraceFlagWriteError =
   | TraceFlagReadError
   | TraceFlagCreateError
@@ -42,16 +44,16 @@ export class TraceFlagService extends Context.Service<
       debugLevelId: string,
       duration?: Duration.Input,
       logType?: TraceFlagLogType
-    ) => Effect.Effect<string, ConnectionError | TraceFlagCreateError>;
+    ) => Effect.Effect<string, TraceFlagConnectionError | TraceFlagCreateError>;
     readonly updateTraceFlag: (
       id: string,
       options?: { readonly debugLevelId?: string; readonly expirationDate?: Date }
-    ) => Effect.Effect<void, ConnectionError | TraceFlagUpdateError>;
-    readonly deleteTraceFlag: (id: string) => Effect.Effect<void, ConnectionError | TraceFlagUpdateError>;
+    ) => Effect.Effect<void, TraceFlagConnectionError | TraceFlagUpdateError>;
+    readonly deleteTraceFlag: (id: string) => Effect.Effect<void, TraceFlagConnectionError | TraceFlagUpdateError>;
     readonly changeTraceFlagDebugLevel: (
       id: string,
       debugLevelId: string
-    ) => Effect.Effect<void, ConnectionError | TraceFlagUpdateError>;
+    ) => Effect.Effect<void, TraceFlagConnectionError | TraceFlagUpdateError>;
     readonly ensureTraceFlag: (
       userId: string,
       duration?: Duration.Input,
@@ -65,12 +67,12 @@ export class TraceFlagService extends Context.Service<
     readonly getOrCreateDebugLevel: () => Effect.Effect<string, TraceFlagReadError | DebugLevelCreateError>;
     readonly createDebugLevel: (
       payload: CreateDebugLevelPayload
-    ) => Effect.Effect<string, ConnectionError | DebugLevelCreateError>;
-    readonly deleteDebugLevel: (id: string) => Effect.Effect<void, ConnectionError | DebugLevelDeleteError>;
+    ) => Effect.Effect<string, TraceFlagConnectionError | DebugLevelCreateError>;
+    readonly deleteDebugLevel: (id: string) => Effect.Effect<void, TraceFlagConnectionError | DebugLevelDeleteError>;
     readonly updateDebugLevel: (
       id: string,
       payload: Partial<CreateDebugLevelPayload>
-    ) => Effect.Effect<void, ConnectionError | TraceFlagUpdateError>;
+    ) => Effect.Effect<void, TraceFlagConnectionError | TraceFlagUpdateError>;
     readonly getUserId: () => Effect.Effect<string, UserIdNotFoundError>;
     readonly traceFlagsChanged: PubSub.PubSub<TraceFlagItem[]>;
   }

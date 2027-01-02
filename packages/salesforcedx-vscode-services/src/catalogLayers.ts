@@ -90,8 +90,7 @@ export const catalogProviderLayers = Layer.mergeAll(
   ExtensionsServiceLayer,
   MediaServiceLayer,
   PromptServiceLayer,
-  RecordServiceLayer,
   TemplateServiceLayer,
   TraceFlagServiceLayer,
   terminalPlatformLayer
-).pipe(Layer.provideMerge(metadataOperations));
+).pipe(Layer.provideMerge(RecordServiceLayer), Layer.provideMerge(metadataOperations));

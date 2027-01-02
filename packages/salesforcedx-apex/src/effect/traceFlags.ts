@@ -19,9 +19,11 @@ import * as Schema from 'effect/Schema';
 import { createRecord, deleteRecord, queryRecords, updateRecord } from './records.js';
 import { type TraceFlagEntityId } from './schema/salesforceId.js';
 import {
+  CreateDebugLevelSchema,
   DebugLevelRecordSchema,
   TraceFlagForEntitySchema,
   TraceFlagRecordSchema,
+  UpdateDebugLevelSchema,
   type CreateDebugLevel,
   type TraceFlagForEntity,
   type TraceFlagLogType,
@@ -77,15 +79,24 @@ export const findDebugLevel = Effect.fn('Apex.findDebugLevel')((connection: Conn
   }).pipe(Effect.map(records => Arr.head(records).pipe(Option.map(record => record.Id))))
 );
 
-/** DataAccess exists only in API 63+; omit fields the connection's API version does not support. */
-const debugLevelWriteFields = (connection: Connection, fields: object, includeDataAccess: boolean) => {
-  const supported = new Set(
-    Object.keys(selectDebugLevel(Number.parseFloat(connection.getApiVersion?.() ?? '')).fields)
-  );
+const debugLevelWriteFields = (
+  connection: Connection,
+  payload: CreateDebugLevel | UpdateDebugLevel,
+  schema: typeof CreateDebugLevelSchema | typeof UpdateDebugLevelSchema
+) => {
+  const supported = selectDebugLevel(Number.parseFloat(connection.getApiVersion?.() ?? '')).fields;
   return Object.fromEntries(
-    Object.entries(fields).filter(([key]) => supported.has(key) && (includeDataAccess || key !== 'DataAccess'))
+    Object.entries(payload).filter(([key]) => Object.hasOwn(schema.fields, key) && Object.hasOwn(supported, key))
   );
 };
+
+/** Includes DataAccess only on API versions that support it (63+). */
+export const debugLevelCreateFields = (connection: Connection, payload: CreateDebugLevel) =>
+  debugLevelWriteFields(connection, payload, CreateDebugLevelSchema);
+
+/** DataAccess is excluded from updates regardless of API version. */
+export const debugLevelUpdateFields = (connection: Connection, payload: UpdateDebugLevel) =>
+  debugLevelWriteFields(connection, payload, UpdateDebugLevelSchema);
 
 export const createDebugLevel = Effect.fn('Apex.createDebugLevel')(function* (
   connection: Connection,
@@ -95,7 +106,7 @@ export const createDebugLevel = Effect.fn('Apex.createDebugLevel')(function* (
     connection,
     operation: 'createDebugLevel',
     type: 'DebugLevel',
-    fields: debugLevelWriteFields(connection, payload, true),
+    fields: debugLevelCreateFields(connection, payload),
     idSchema: DebugLevelId
   }).pipe(Effect.uninterruptible);
   return record.id;
@@ -111,7 +122,7 @@ export const updateDebugLevel = Effect.fn('Apex.updateDebugLevel')(function* (
     operation: 'updateDebugLevel',
     type: 'DebugLevel',
     recordId: debugLevelId,
-    fields: debugLevelWriteFields(connection, payload, false),
+    fields: debugLevelUpdateFields(connection, payload),
     idSchema: DebugLevelId
   }).pipe(Effect.uninterruptible);
 });
@@ -147,6 +158,21 @@ export const traceFlagExpirationDate = (
   );
 };
 
+export const traceFlagCreateFields = Effect.fn('Apex.traceFlagCreateFields')(function* (
+  entityId: TraceFlagEntityId,
+  debugLevelId: DebugLevelId,
+  duration: Duration.Input,
+  logType: TraceFlagLogType
+) {
+  return {
+    TracedEntityId: entityId,
+    DebugLevelId: debugLevelId,
+    LogType: logType,
+    StartDate: DateTime.formatIso(yield* DateTime.now),
+    ExpirationDate: traceFlagExpirationDate(undefined, duration).toISOString()
+  };
+});
+
 export const createTraceFlag = Effect.fn('Apex.createTraceFlag')(function* (
   connection: Connection,
   entityId: TraceFlagEntityId,
@@ -159,13 +185,7 @@ export const createTraceFlag = Effect.fn('Apex.createTraceFlag')(function* (
     connection,
     operation: 'createTraceFlag',
     type: 'TraceFlag',
-    fields: {
-      TracedEntityId: entityId,
-      DebugLevelId: debugLevelId,
-      LogType: logType,
-      StartDate: DateTime.formatIso(yield* DateTime.now),
-      ExpirationDate: traceFlagExpirationDate(undefined, duration).toISOString()
-    },
+    fields: yield* traceFlagCreateFields(entityId, debugLevelId, duration, logType),
     idSchema: TraceFlagId
   }).pipe(Effect.uninterruptible);
   return record.id;
@@ -175,6 +195,16 @@ export type UpdateTraceFlagOptions = {
   readonly debugLevelId?: DebugLevelId;
   readonly expirationDate?: Date;
 };
+
+export const traceFlagUpdateFields = Effect.fn('Apex.traceFlagUpdateFields')(function* (
+  options?: UpdateTraceFlagOptions
+) {
+  return {
+    StartDate: DateTime.formatIso(yield* DateTime.now),
+    ...(isNotUndefined(options?.expirationDate) ? { ExpirationDate: options.expirationDate.toISOString() } : {}),
+    ...(isNotUndefined(options?.debugLevelId) ? { DebugLevelId: options.debugLevelId } : {})
+  };
+});
 
 export const updateTraceFlag = Effect.fn('Apex.updateTraceFlag')(function* (
   connection: Connection,
@@ -186,11 +216,7 @@ export const updateTraceFlag = Effect.fn('Apex.updateTraceFlag')(function* (
     operation: 'updateTraceFlag',
     type: 'TraceFlag',
     recordId: traceFlagId,
-    fields: {
-      StartDate: DateTime.formatIso(yield* DateTime.now),
-      ...(isNotUndefined(options?.expirationDate) ? { ExpirationDate: options.expirationDate.toISOString() } : {}),
-      ...(isNotUndefined(options?.debugLevelId) ? { DebugLevelId: options.debugLevelId } : {})
-    },
+    fields: yield* traceFlagUpdateFields(options),
     idSchema: TraceFlagId
   }).pipe(Effect.uninterruptible);
 });
@@ -234,42 +260,54 @@ export type EnsureTraceFlagOptions<E = never, R = never> = {
   readonly onMutation?: () => Effect.Effect<void, E, R>;
 };
 
-/** Ensures a flag using the caller-selected level; expired flags are replaced, not renewed. */
-export const ensureTraceFlag = Effect.fn('Apex.ensureTraceFlag')(function* <E = never, R = never>(
-  connection: Connection,
-  entityId: TraceFlagEntityId,
+/** Reuses active flags and replaces expired flags using the caller's writes. */
+export const ensureTraceFlagForExisting = Effect.fn('Apex.ensureTraceFlagForExisting')(function* <E, R>(
+  existing: Option.Option<TraceFlagForEntity>,
   debugLevelId: DebugLevelId,
-  options: EnsureTraceFlagOptions<E, R> = {}
+  duration: Duration.Input,
+  writes: {
+    readonly create: () => Effect.Effect<TraceFlagId, E, R>;
+    readonly destroy: (id: TraceFlagId) => Effect.Effect<unknown, E, R>;
+    readonly changeDebugLevel: (id: TraceFlagId) => Effect.Effect<unknown, E, R>;
+    readonly extend: (id: TraceFlagId, expirationDate: Date) => Effect.Effect<unknown, E, R>;
+  }
 ) {
-  const { duration = Duration.minutes(30), logType = 'DEVELOPER_LOG', onMutation = () => Effect.void } = options;
-  const existing = yield* getTraceFlagForEntity(connection, entityId, logType);
   if (Option.isNone(existing)) {
-    return {
-      created: true,
-      traceFlagId: yield* createTraceFlag(connection, entityId, debugLevelId, duration, logType).pipe(
-        Effect.tap(onMutation)
-      )
-    };
+    return { created: true, traceFlagId: yield* writes.create() };
   }
   const traceFlag = existing.value;
   if (
     isNotUndefined(traceFlag.ExpirationDate) &&
     Date.parse(traceFlag.ExpirationDate) < (yield* Clock.currentTimeMillis)
   ) {
-    yield* deleteTraceFlag(connection, traceFlag.Id).pipe(Effect.tap(onMutation));
-    return {
-      created: true,
-      traceFlagId: yield* createTraceFlag(connection, entityId, debugLevelId, duration, logType).pipe(
-        Effect.tap(onMutation)
-      )
-    };
+    yield* writes.destroy(traceFlag.Id);
+    return { created: true, traceFlagId: yield* writes.create() };
   }
   const expirationDate = traceFlagExpirationDate(traceFlag.ExpirationDate, duration);
   const expirationChanged = expirationDate.getTime() !== Date.parse(traceFlag.ExpirationDate ?? '');
   const levelChanged = traceFlag.DebugLevelId !== debugLevelId;
-  if (levelChanged)
-    yield* changeTraceFlagDebugLevel(connection, traceFlag.Id, debugLevelId).pipe(Effect.tap(onMutation));
-  if (expirationChanged)
-    yield* updateTraceFlag(connection, traceFlag.Id, { expirationDate }).pipe(Effect.tap(onMutation));
+  if (levelChanged) yield* writes.changeDebugLevel(traceFlag.Id);
+  if (expirationChanged) yield* writes.extend(traceFlag.Id, expirationDate);
   return { created: false, traceFlagId: traceFlag.Id };
+});
+
+/** Ensures a flag using the caller-selected level; expired flags are replaced, not renewed. */
+export const ensureTraceFlag = Effect.fn('Apex.ensureTraceFlag')(<E = never, R = never>(
+  connection: Connection,
+  entityId: TraceFlagEntityId,
+  debugLevelId: DebugLevelId,
+  options: EnsureTraceFlagOptions<E, R> = {}
+) => {
+  const { duration = Duration.minutes(30), logType = 'DEVELOPER_LOG', onMutation = () => Effect.void } = options;
+  return getTraceFlagForEntity(connection, entityId, logType).pipe(
+    Effect.flatMap(existing =>
+      ensureTraceFlagForExisting(existing, debugLevelId, duration, {
+        create: () =>
+          createTraceFlag(connection, entityId, debugLevelId, duration, logType).pipe(Effect.tap(onMutation)),
+        destroy: id => deleteTraceFlag(connection, id).pipe(Effect.tap(onMutation)),
+        changeDebugLevel: id => changeTraceFlagDebugLevel(connection, id, debugLevelId).pipe(Effect.tap(onMutation)),
+        extend: (id, expirationDate) => updateTraceFlag(connection, id, { expirationDate }).pipe(Effect.tap(onMutation))
+      })
+    )
+  );
 });
