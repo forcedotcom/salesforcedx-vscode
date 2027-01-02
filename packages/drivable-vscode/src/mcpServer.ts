@@ -257,8 +257,7 @@ const serverProgram = Effect.fn('McpServer.serverProgram')(function* () {
   yield* Effect.addFinalizer(() => shutdownDrivableVscodeMcpServer(server).pipe(Effect.orDie));
   const transport = new StdioServerTransport();
   const stopped = yield* Deferred.make<void>();
-  const context = yield* Effect.context<never>();
-  const runSyncWithContext = Effect.runSyncWith(context);
+  const runSyncWithContext = yield* Effect.context<never>().pipe(Effect.map(Effect.runSyncWith));
   const stop = () => stopped.pipe(Deferred.succeed<void>(undefined), runSyncWithContext);
   yield* Effect.acquireRelease(
     Effect.sync(() => {

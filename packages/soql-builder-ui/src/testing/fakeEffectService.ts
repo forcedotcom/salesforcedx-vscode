@@ -64,8 +64,7 @@ export const makeFakeEffectService = Effect.fn('FakeEffectService.make')(functio
           ...current,
           dispatchesInFlight: current.dispatchesInFlight + 1
         }));
-        const latency = yield* Ref.get(dispatchLatency);
-        yield* Effect.sleep(latency);
+        yield* Ref.get(dispatchLatency).pipe(Effect.flatMap(Effect.sleep));
         const failure = yield* Ref.getAndSet(dispatchFailure, Option.none());
         if (Option.isSome(failure)) yield* Effect.fail(failure.value);
         yield* Ref.update(actions, current => [...current, action]);

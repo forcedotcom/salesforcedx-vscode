@@ -5,8 +5,9 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { AST_NODE_TYPES, ASTUtils, TSESLint, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
 import { RuleCreator } from '@typescript-eslint/utils/eslint-utils';
+import { isEffectImport } from './astUtils';
 
 export const preferEffectStringTrim = RuleCreator.withoutDocs({
   meta: {
@@ -33,23 +34,7 @@ export const preferEffectStringTrim = RuleCreator.withoutDocs({
       )
         return;
 
-      const effect = ASTUtils.findVariable(context.sourceCode.getScope(node), callee.object);
-      if (
-        !effect?.defs.some(
-          definition =>
-            definition.type === TSESLint.Scope.DefinitionType.ImportBinding &&
-            definition.parent.type === AST_NODE_TYPES.ImportDeclaration &&
-            definition.parent.importKind === 'value' &&
-            ((definition.parent.source.value === 'effect/Effect' &&
-              definition.node.type === AST_NODE_TYPES.ImportNamespaceSpecifier) ||
-              (definition.parent.source.value === 'effect' &&
-                definition.node.type === AST_NODE_TYPES.ImportSpecifier &&
-                definition.node.importKind === 'value' &&
-                definition.node.imported.type === AST_NODE_TYPES.Identifier &&
-                definition.node.imported.name === 'Effect'))
-        )
-      )
-        return;
+      if (!isEffectImport(context.sourceCode.getScope(node))(callee.object)) return;
 
       const callback = node.arguments.at(-1);
       if (
