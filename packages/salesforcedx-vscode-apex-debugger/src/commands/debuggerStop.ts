@@ -11,6 +11,7 @@ import { query, Sessions, update } from '@salesforce/sf-core';
 
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import { nls } from '../messages';
@@ -53,11 +54,14 @@ const SESSION_SOQL = "SELECT Id FROM ApexDebuggerSession WHERE Status = 'Active'
 const queryError = (e: unknown) => new DebuggerSessionQueryError({ message: getMessageFromError(e) });
 const updateError = (e: unknown) => new DebuggerSessionUpdateError({ message: getMessageFromError(e) });
 
-const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(function* (accessToken: string, isvUrl: string) {
+const stopIsvDebuggerSession = Effect.fn('stopIsvDebuggerSession')(function* (
+  accessToken: Redacted.Redacted<string>,
+  isvUrl: string
+) {
   const instanceUrl = yield* Effect.try({ try: () => new URL(isvUrl), catch: queryError });
-  const session = yield* Sessions.use(sessions => sessions.sessionFromAccessToken({ instanceUrl, accessToken })).pipe(
-    Effect.mapError(queryError)
-  );
+  const session = yield* Sessions.use(sessions =>
+    sessions.sessionFromAccessToken({ instanceUrl, accessToken: Redacted.value(accessToken) })
+  ).pipe(Effect.mapError(queryError));
   const activeSession = yield* query(session, { soql: SESSION_SOQL, tooling: true, schema: IsvSessionRow }).pipe(
     Effect.flatMap(({ records }) => Stream.runHead(records)),
     Effect.mapError(queryError)
@@ -90,7 +94,7 @@ export const debuggerStop = Effect.fn('debuggerStop')(function* () {
 
   const stopSession = Effect.gen(function* () {
     if (isvSid && isvUrl) {
-      return yield* stopIsvDebuggerSession(isvSid, isvUrl);
+      return yield* stopIsvDebuggerSession(Redacted.make(isvSid), isvUrl);
     }
     const conn = yield* api.v2.services.ConnectionService.use(service => service.getConnection());
     const activeSession = yield* api.v2.services.QueryService.use(service =>

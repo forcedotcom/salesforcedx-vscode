@@ -18,9 +18,12 @@ import * as Effect from 'effect/Effect';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import * as Redacted from 'effect/Redacted';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { URI } from 'vscode-uri';
 import {
   ApexDebugStackFrameInfo,
@@ -45,10 +48,13 @@ import {
   HOTSWAP_REQUEST,
   LIST_EXCEPTION_BREAKPOINTS_REQUEST,
   SALESFORCE_EXCEPTION_PREFIX,
+  SF_CONFIG_ISV_DEBUGGER_SID,
+  SF_CONFIG_ISV_DEBUGGER_URL,
   SHOW_MESSAGE_EVENT,
   TRIGGER_EXCEPTION_PREFIX
 } from '../../../src/constants';
 import { BreakpointService } from '../../../src/core/breakpointService';
+import { debuggerConfigLayer, getIsvDebuggerCredentials } from '../../../src/core/debuggerConfig';
 import { type DebuggerMessage } from '../../../src/core/debuggerEvent';
 import { SessionService } from '../../../src/core/sessionService';
 import { StreamingService } from '../../../src/core/streamingService';
@@ -153,8 +159,6 @@ describe('Interactive debugger adapter - unit', () => {
     }
     vi.stubEnv('SF_TARGET_ORG', undefined);
     vi.stubEnv('SFDX_DEFAULTUSERNAME', undefined);
-    vi.stubEnv('SF_ORG_ISV_DEBUGGER_SID', undefined);
-    vi.stubEnv('SF_ORG_ISV_DEBUGGER_URL', undefined);
     await Promise.all([
       mkdir(authFolder, { recursive: true }),
       mkdir(join(project, '.sf'), { recursive: true }),
@@ -167,6 +171,8 @@ describe('Interactive debugger adapter - unit', () => {
   });
 
   beforeEach(async () => {
+    vi.stubEnv('SF_ORG_ISV_DEBUGGER_SID', undefined);
+    vi.stubEnv('SF_ORG_ISV_DEBUGGER_URL', undefined);
     await writeJson(projectConfig, { 'target-org': 'test-org' });
     adapter = new ApexDebugForTest();
     toolingResponse.mockReset().mockImplementation(apiVersions);
@@ -197,6 +203,46 @@ describe('Interactive debugger adapter - unit', () => {
   afterAll(async () => {
     vi.unstubAllEnvs();
     await rm(await testHome, { recursive: true, force: true });
+  });
+
+  describe('ISV debugger credentials', () => {
+    const diskToken = 'disk-isv-token';
+    const diskUrl = 'https://disk-isv.example.com';
+    const readCredentials = () =>
+      getIsvDebuggerCredentials().pipe(
+        Effect.provide([debuggerConfigLayer(project), SfCoreNode.SfCipherLayer]),
+        Effect.runPromise
+      );
+
+    it.each([
+      { source: 'disk', token: diskToken, url: diskUrl },
+      { source: 'environment', token: 'env-isv-token', url: 'https://env-isv.example.com' }
+    ])('redacts the session ID from $source', async ({ source, token, url }) => {
+      await writeJson(projectConfig, {
+        [SF_CONFIG_ISV_DEBUGGER_SID]: await encrypt(SF_CONFIG_ISV_DEBUGGER_SID, diskToken),
+        [SF_CONFIG_ISV_DEBUGGER_URL]: diskUrl
+      });
+      if (source === 'environment') {
+        vi.stubEnv('SF_ORG_ISV_DEBUGGER_SID', token);
+        vi.stubEnv('SF_ORG_ISV_DEBUGGER_URL', url);
+      }
+
+      const credentials = Option.getOrUndefined(await readCredentials());
+
+      expect(credentials?.instanceUrl).toBe(url);
+      expect(credentials?.accessToken.pipe(Redacted.value)).toBe(token);
+      expect(JSON.stringify(credentials)).not.toContain(token);
+      expect(inspect(credentials)).not.toContain(token);
+    });
+
+    it.each([{ [SF_CONFIG_ISV_DEBUGGER_SID]: 'unused-ciphertext' }, { [SF_CONFIG_ISV_DEBUGGER_URL]: diskUrl }])(
+      'returns no credentials when only %j is configured',
+      async config => {
+        await writeJson(projectConfig, config);
+
+        expect(await readCredentials()).toEqual(Option.none());
+      }
+    );
   });
 
   describe('Attach', () => {
@@ -421,26 +467,40 @@ describe('Interactive debugger adapter - unit', () => {
     });
 
     it('Should launch successfully for ISV project (ISV debugger)', async () => {
-      sessionStartSpy = vi.spyOn(SessionService.prototype, 'start').mockResolvedValue(sessionId);
-      vi.spyOn(SessionService.prototype, 'isConnected').mockReturnValue(true);
-      vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
+      const token = 'launch-isv-token';
+      const instanceUrl = 'https://isv.example.com';
+      toolingResponse
+        .mockImplementationOnce(apiVersions)
+        .mockImplementationOnce(() => Response.json({ id: sessionId, success: true, errors: [] }, { status: 201 }))
+        .mockImplementationOnce(() => new Response(null, { status: 204 }));
+      sessionStartSpy = vi.spyOn(SessionService.prototype, 'start');
+      const subscribe = vi.spyOn(StreamingService.prototype, 'subscribe').mockResolvedValue(true);
       vi.spyOn(BreakpointService.prototype, 'hasLineNumberMapping').mockReturnValue(true);
 
       args.connectType = 'ISV_DEBUGGER';
       await writeJson(projectConfig, {
         'target-org': 'test-org',
-        'org-isv-debugger-sid': await encrypt('org-isv-debugger-sid', '123'),
-        'org-isv-debugger-url': 'https://isv.example.com'
+        [SF_CONFIG_ISV_DEBUGGER_SID]: await encrypt(SF_CONFIG_ISV_DEBUGGER_SID, token),
+        [SF_CONFIG_ISV_DEBUGGER_URL]: instanceUrl
       });
 
       await adapter.launchRequest(initializedResponse, args);
 
-      expect(adapter.getRequestConfig().accessToken).toBe('123');
-      expect(adapter.getRequestConfig().instanceUrl).toBe('https://isv.example.com');
-      expect(toolingResponse.mock.calls[0][1]).toBe('https://isv.example.com/services/data');
+      expect(subscribe).toHaveBeenCalledWith(
+        expect.objectContaining({ instanceUrl, accessToken: token }),
+        expect.anything()
+      );
+      expect(toolingResponse).toHaveBeenNthCalledWith(
+        2,
+        'POST',
+        `${instanceUrl}/services/data/v67.0/tooling/sobjects/ApexDebuggerSession`,
+        expect.any(String),
+        `Bearer ${token}`
+      );
 
       expect(sessionStartSpy).toHaveBeenCalledTimes(1);
       expect(adapter.getResponse(0).success).toBe(true);
+      expect(JSON.stringify(adapter.getEvents())).not.toContain(token);
       expect(adapter.getEvents()[0].event).toBe('sendMetric'); // launch Apex debugger
       expect(adapter.getEvents()[1].event).toBe('output');
       expect((adapter.getEvents()[1] as OutputEvent).body.output).toContain(
@@ -455,6 +515,7 @@ describe('Interactive debugger adapter - unit', () => {
       expect(sessionEntryFilterSpy).toHaveBeenCalledWith('entry');
       expect(sessionRequestFilterSpy).toHaveBeenCalledWith('RUN_TESTS_SYNCHRONOUS,EXECUTE_ANONYMOUS');
       expect(resetIdleTimersSpy).toHaveBeenCalledTimes(1);
+      await adapter.disconnectReq({} as DebugProtocol.DisconnectResponse, {});
     });
 
     it('Should popup error message when org-isv-debugger-sid and/or org-isv-debugger-url config variables are not set (ISV debugger)', async () => {
@@ -469,6 +530,7 @@ describe('Interactive debugger adapter - unit', () => {
 
       expect(adapter.getRequestConfig().accessToken).toBeUndefined();
       expect(adapter.getRequestConfig().instanceUrl).toBeUndefined();
+      expect(toolingResponse).not.toHaveBeenCalled();
 
       expect(sessionStartSpy).not.toHaveBeenCalled(); // false because the session doesn't start if the error message pops up
       expect(adapter.getResponse(0).success).toBe(false);
