@@ -27,7 +27,7 @@ import { ApexHeapDump } from '../../../src/core/heapDump';
 import { LogContext } from '../../../src/core/logContext';
 import { Handles } from '../../../src/core/handles';
 import { HeapDumpService } from '../../../src/core/heapDumpService';
-import { MockApexReplayDebug } from './apexReplayDebug.test';
+import { defaultResponse, MockApexReplayDebug } from './apexReplayDebug.test';
 import {
   createHeapDumpResultForTriggers,
   createHeapDumpWithCircularRefs,
@@ -35,6 +35,8 @@ import {
   createHeapDumpWithNoStringTypes,
   createHeapDumpWithStrings
 } from './heapDumpTestUtil';
+
+const getDefaultResponse = (): DebugProtocol.Response => ({ ...defaultResponse });
 
 describe('Replay debugger adapter variable handling - unit', () => {
   let adapter: MockApexReplayDebug;
@@ -60,7 +62,7 @@ describe('Replay debugger adapter variable handling - unit', () => {
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
       adapter.setLogFile(launchRequestArgs);
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: {}
       });
       args = {
@@ -140,7 +142,7 @@ describe('Replay debugger adapter variable handling - unit', () => {
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
       adapter.setLogFile(launchRequestArgs);
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: {}
       });
       args = {

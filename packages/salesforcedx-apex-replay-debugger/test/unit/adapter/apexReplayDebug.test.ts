@@ -36,6 +36,16 @@ import { HeapDumpService } from '../../../src/core/heapDumpService';
 import * as logContextUtil from '../../../src/core/logContextUtil';
 import { nls } from '../../../src/messages';
 
+export const defaultResponse: Readonly<DebugProtocol.Response> = Object.freeze({
+  command: '',
+  success: true,
+  request_seq: 0,
+  seq: 0,
+  type: 'response'
+});
+
+const getDefaultResponse = (): DebugProtocol.Response => ({ ...defaultResponse });
+
 export class MockApexReplayDebug extends ApexReplayDebug {
   public setBreakpointMappings(mappings: BreakpointMappings): void {
     this.breakpointMappings = mappings;
@@ -44,16 +54,6 @@ export class MockApexReplayDebug extends ApexReplayDebug {
   public setLogFile(args: LaunchRequestArguments) {
     this.logContext = new LogContext(args, this);
     this.heapDumpService = new HeapDumpService(this.logContext);
-  }
-
-  public getDefaultResponse(): DebugProtocol.Response {
-    return {
-      command: '',
-      success: true,
-      request_seq: 0,
-      seq: 0,
-      type: 'response'
-    };
   }
 
   public getTraceConfig(): string[] {
@@ -80,7 +80,7 @@ export class MockApexReplayDebug extends ApexReplayDebug {
   }
 
   public updateLineBreakpointInfo(uri: string, lineBreakpointInfo: unknown): void {
-    super.customRequest('apexReplayDebugger/updateLineBreakpointInfo', this.getDefaultResponse(), {
+    super.customRequest('apexReplayDebugger/updateLineBreakpointInfo', getDefaultResponse(), {
       uri,
       lineBreakpointInfo
     });
@@ -115,7 +115,7 @@ describe('Replay debugger adapter - unit', () => {
 
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
-      response = adapter.getDefaultResponse();
+      response = getDefaultResponse();
       args = {
         logFileContents: 'test log content',
         logFilePath,
@@ -340,7 +340,7 @@ describe('Replay debugger adapter - unit', () => {
       });
       updateFramesStub = vi.spyOn(LogContext.prototype, 'updateFrames');
       continueRequestStub = vi.spyOn(ApexReplayDebug.prototype, 'continueRequest').mockImplementation(() => {});
-      response = adapter.getDefaultResponse();
+      response = getDefaultResponse();
     });
 
     afterEach(() => {
@@ -390,7 +390,7 @@ describe('Replay debugger adapter - unit', () => {
 
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
-      response = adapter.getDefaultResponse();
+      response = getDefaultResponse();
       args = {};
       // Mock printToDebugConsole to prevent it from calling sendEvent
       printToDebugConsoleStub = vi.spyOn(ApexReplayDebug.prototype, 'printToDebugConsole').mockImplementation(() => {});
@@ -437,7 +437,7 @@ describe('Replay debugger adapter - unit', () => {
 
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: { threads: [] }
       });
       sendResponseSpy = vi.spyOn(ApexReplayDebug.prototype, 'sendResponse');
@@ -493,7 +493,7 @@ describe('Replay debugger adapter - unit', () => {
 
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: { stackFrames: [] }
       });
       args = {
@@ -539,7 +539,7 @@ describe('Replay debugger adapter - unit', () => {
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
       adapter.setLogFile(launchRequestArgs);
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: {}
       });
       args = {
@@ -685,7 +685,7 @@ describe('Replay debugger adapter - unit', () => {
         .mockReturnValueOnce(2);
 
       adapter.nextRequest(
-        Object.assign(adapter.getDefaultResponse(), {
+        Object.assign(getDefaultResponse(), {
           body: {}
         }),
         {
@@ -709,7 +709,7 @@ describe('Replay debugger adapter - unit', () => {
         .mockReturnValueOnce(3);
 
       adapter.stepInRequest(
-        Object.assign(adapter.getDefaultResponse(), {
+        Object.assign(getDefaultResponse(), {
           body: {}
         }),
         {
@@ -733,7 +733,7 @@ describe('Replay debugger adapter - unit', () => {
         .mockReturnValueOnce(1);
 
       adapter.stepOutRequest(
-        Object.assign(adapter.getDefaultResponse(), {
+        Object.assign(getDefaultResponse(), {
           body: {}
         }),
         {
@@ -767,7 +767,7 @@ describe('Replay debugger adapter - unit', () => {
     beforeEach(() => {
       adapter = new MockApexReplayDebug();
       adapter.setLogFile(launchRequestArgs);
-      response = Object.assign(adapter.getDefaultResponse(), {
+      response = Object.assign(getDefaultResponse(), {
         body: {}
       });
       args = {

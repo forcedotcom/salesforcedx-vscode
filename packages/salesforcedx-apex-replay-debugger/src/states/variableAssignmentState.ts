@@ -5,7 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
-import { isNotNull } from 'effect/Predicate';
+import { isObjectOrArray } from 'effect/Predicate';
 import { ApexVariableContainer } from '../adapter/variableContainer';
 import { type LogContext } from '../core/logContext';
 import { removeQuotesFromBlob, surroundBlobsWithQuotes } from '../core/logContextUtil';
@@ -67,12 +67,12 @@ export class VariableAssignmentState implements DebugLogState {
             const topLevel = new ApexVariableContainer(varName, '', '');
             refContainer.variables.set(varName, topLevel);
             topLevel.variablesRef = logContext.getVariableHandler().create(topLevel);
-            this.parseJSONAndPopulate(value, topLevel, logContext);
+            parseJSONAndPopulate(value, topLevel, logContext);
           } else {
             // if it's not nested then we check if the value is a reference
             if (refMap.has(value)) {
               const pulledRef = refMap.get(value)!;
-              const tmpContainer = this.copyReferenceContainer(pulledRef, varName, logContext);
+              const tmpContainer = copyReferenceContainer(pulledRef, varName, logContext);
               refContainer.variables.set(varName, tmpContainer);
               // if not a reference, update the variable value, creating a container if needed
             } else if (refContainer.variables.has(varName)) {
@@ -84,7 +84,7 @@ export class VariableAssignmentState implements DebugLogState {
           }
           // if not nested then the refcontainer is the top level
         } else if (value.startsWith('{')) {
-          this.parseJSONAndPopulate(value, refContainer, logContext);
+          parseJSONAndPopulate(value, refContainer, logContext);
         } else {
           refContainer.variables.set(varName, new ApexVariableContainer(varName, value, ''));
         }
@@ -92,7 +92,7 @@ export class VariableAssignmentState implements DebugLogState {
         // update toplevel container if it's not this and not a collection
         // or if the this variable has not been assigned a reference yet
         if (
-          (container && this.isNotCollection(container) && container.name !== 'this') ||
+          (container && isNotCollection(container) && container.name !== 'this') ||
           (container?.name === 'this' && !container?.ref)
         ) {
           container.ref = ref;
@@ -117,56 +117,61 @@ export class VariableAssignmentState implements DebugLogState {
     }
     return false;
   }
-
-  private isNotCollection(container: ApexVariableContainer): boolean {
-    return (
-      !container.type.startsWith('Map<') && !container.type.startsWith('List<') && !container.type.startsWith('Set<')
-    );
-  }
-
-  private parseJSONAndPopulate(value: string, container: ApexVariableContainer, logContext: LogContext) {
-    try {
-      const modifiedValue = surroundBlobsWithQuotes(value);
-      const obj = JSON.parse(modifiedValue);
-      // Recurse on the already-parsed object so inner string values aren't re-quoted/re-stringified.
-      this.populateFromParsed(obj, container, logContext);
-    } catch {
-      container.value = value;
-      container.variablesRef = 0;
-      container.variables.clear();
-    }
-  }
-
-  // Populate a container's children from an already-parsed JSON value (object or array).
-  // Operates on the parsed value directly to avoid re-running surroundBlobsWithQuotes /
-  // JSON.stringify on inner values (which would mangle already-quoted strings).
-  private populateFromParsed(parsed: any, container: ApexVariableContainer, logContext: LogContext) {
-    const keys: string[] = Array.isArray(parsed) ? parsed.map((_, index) => index.toString()) : Object.keys(parsed);
-    keys.forEach(key => {
-      const rawValue = parsed[key];
-      const refContainer = logContext.getRefsMap().get(String(rawValue));
-      if (refContainer) {
-        const tmpContainer = this.copyReferenceContainer(refContainer, key, logContext);
-        container.variables.set(key, tmpContainer);
-      } else if (isNotNull(rawValue) && typeof rawValue === 'object') {
-        // Nested object/array (parent SObject rel, multi-level hierarchy, or child subquery
-        // records). Build an expandable child container and recurse. type='' is acceptable:
-        // VARIABLE_ASSIGNMENT JSON carries no nested SObject type metadata (only field
-        // name/value), unlike the heap-dump path which reads types from a separate source.
-        const nested = new ApexVariableContainer(key, '', '');
-        container.variables.set(key, nested);
-        nested.variablesRef = logContext.getVariableHandler().create(nested);
-        this.populateFromParsed(rawValue, nested, logContext);
-      } else {
-        const varValue = typeof rawValue === 'string' ? removeQuotesFromBlob(`'${rawValue}'`) : `${rawValue}`;
-        container.variables.set(key, new ApexVariableContainer(key, varValue, ''));
-      }
-    });
-  }
-  private copyReferenceContainer(refContainer: ApexVariableContainer, varName: string, logContext: LogContext) {
-    const tmpContainer = new ApexVariableContainer(varName, refContainer.value, refContainer.type, refContainer.ref);
-    tmpContainer.variables = refContainer.variables;
-    tmpContainer.variablesRef = logContext.getVariableHandler().create(tmpContainer);
-    return tmpContainer;
-  }
 }
+
+const isNotCollection = (container: ApexVariableContainer): boolean =>
+  !container.type.startsWith('Map<') && !container.type.startsWith('List<') && !container.type.startsWith('Set<');
+
+const parseJSONAndPopulate = (value: string, container: ApexVariableContainer, logContext: LogContext): void => {
+  try {
+    const modifiedValue = surroundBlobsWithQuotes(value);
+    const parsed: unknown = JSON.parse(modifiedValue);
+    if (isObjectOrArray(parsed)) {
+      populateFromParsed(parsed, container, logContext);
+    }
+  } catch {
+    container.value = value;
+    container.variablesRef = 0;
+    container.variables.clear();
+  }
+};
+
+// Populate a container's children from an already-parsed JSON value (object or array).
+// Operates on the parsed value directly to avoid re-running surroundBlobsWithQuotes /
+// JSON.stringify on inner values (which would mangle already-quoted strings).
+const populateFromParsed = (
+  parsed: Record<string, unknown> | unknown[],
+  container: ApexVariableContainer,
+  logContext: LogContext
+): void => {
+  Object.entries(parsed).forEach(([key, rawValue]) => {
+    const refContainer = logContext.getRefsMap().get(String(rawValue));
+    if (refContainer) {
+      const tmpContainer = copyReferenceContainer(refContainer, key, logContext);
+      container.variables.set(key, tmpContainer);
+    } else if (isObjectOrArray(rawValue)) {
+      // Nested object/array (parent SObject rel, multi-level hierarchy, or child subquery
+      // records). Build an expandable child container and recurse. type='' is acceptable:
+      // VARIABLE_ASSIGNMENT JSON carries no nested SObject type metadata (only field
+      // name/value), unlike the heap-dump path which reads types from a separate source.
+      const nested = new ApexVariableContainer(key, '', '');
+      container.variables.set(key, nested);
+      nested.variablesRef = logContext.getVariableHandler().create(nested);
+      populateFromParsed(rawValue, nested, logContext);
+    } else {
+      const varValue = typeof rawValue === 'string' ? removeQuotesFromBlob(`'${rawValue}'`) : String(rawValue);
+      container.variables.set(key, new ApexVariableContainer(key, varValue, ''));
+    }
+  });
+};
+
+const copyReferenceContainer = (
+  refContainer: ApexVariableContainer,
+  varName: string,
+  logContext: LogContext
+): ApexVariableContainer => {
+  const tmpContainer = new ApexVariableContainer(varName, refContainer.value, refContainer.type, refContainer.ref);
+  tmpContainer.variables = refContainer.variables;
+  tmpContainer.variablesRef = logContext.getVariableHandler().create(tmpContainer);
+  return tmpContainer;
+};
