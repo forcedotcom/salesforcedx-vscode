@@ -29,7 +29,7 @@ const sanitizeJson = (stdout: string) => getJsonCandidate(stdout) ?? '';
 export const decodeTaggedCliResponse =
   <A, I extends { readonly _tag: string }>(union: Schema.Codec<A, I>, discriminate: (raw: CliRawObject) => string) =>
   <E>(onError: () => E) =>
-  (stdout: string): Effect.Effect<A, E> =>
+  (stdout: string) =>
     Schema.decodeUnknownEffect(CliRawObject)(sanitizeJson(stdout)).pipe(
       Effect.map(raw => ({ ...raw, _tag: discriminate(raw) })),
       Effect.flatMap(tagged => Schema.decodeUnknownEffect(union)(tagged)),

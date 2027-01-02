@@ -68,12 +68,12 @@ const getIconForOrgType = (type: OrgType): string => {
   }
 };
 /** QuickPickItem for org selection with metadata for handling */
-interface OrgQuickPickItem extends vscode.QuickPickItem {
+type OrgQuickPickItem = vscode.QuickPickItem & {
   orgUsername?: string;
   orgAlias?: string;
   commandId?: string;
   orgType?: OrgType;
-}
+};
 
 type DefaultOrgConfig = Awaited<ReturnType<typeof getDefaultOrgConfiguration>>;
 

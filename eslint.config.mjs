@@ -834,6 +834,7 @@ export default [
     files: [
       apexNodeEffectFiles,
       'packages/salesforcedx-vscode-services/**/*.{ts,mts}',
+      'packages/salesforcedx-vscode-org/src/**/*.ts',
       'packages/salesforcedx-vscode-org-browser/**/*.ts',
       'packages/salesforcedx-vscode-metadata/**/*.ts',
       'packages/salesforcedx-vscode-apex/**/*.ts',
@@ -920,8 +921,7 @@ export default [
     }
   },
   {
-    // Enforce effect deep-imports (no barrel) on vscode-org + vscode-soql to keep esbuild tree-shaking (W-23443764).
-    // Only this rule — those packages aren't ready for the full functional/* set above.
+    // Preserve Effect deep-import coverage outside the shared baseline's source globs (W-23443764).
     // The extension-owned LWC source under salesforcedx-vscode-soql/src/soql-builder-ui is globally ignored,
     // while the independent packages/soql-builder-ui workspace is intentionally enforced here.
     files: [

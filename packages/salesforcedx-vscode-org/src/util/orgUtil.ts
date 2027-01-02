@@ -148,7 +148,7 @@ export const updateConfigAndStateAggregators = async (): Promise<void> => {
 };
 
 /** Get connection status from error */
-export const getConnectionStatusFromError = (err: any, username?: string): string => {
+export const getConnectionStatusFromError = (err: unknown, username?: string): string => {
   const message = getMessageFromError(err);
   const lowerMsg = message.toLowerCase();
 
@@ -169,7 +169,7 @@ export const getConnectionStatusFromError = (err: any, username?: string): strin
 };
 
 /** Check if org should be removed based on error */
-export const shouldRemoveOrg = (err: any): boolean => {
+export const shouldRemoveOrg = (err: unknown): boolean => {
   const lowerMsg = getMessageFromError(err).toLowerCase();
   return ['invalid_login', 'no such org', 'namedorgnotfound', 'noauthinfofound'].some(msg => lowerMsg.includes(msg));
 };
