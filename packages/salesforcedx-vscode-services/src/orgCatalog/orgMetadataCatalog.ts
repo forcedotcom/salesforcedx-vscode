@@ -428,7 +428,7 @@ const makeOrgMetadataCatalog = Effect.gen(function* () {
                 .pipe(
                   Effect.catchTag('MetadataDescribeError', error => (error.notFound ? Effect.void : Effect.fail(error)))
                 );
-              if (rawSObject === undefined) {
+              if (!rawSObject) {
                 return [...component, { _tag: 'not-found' as const, reference, resultKind: 'sobject' as const }];
               }
               const transformed = yield* transmogrifier.toMinimalSObject(rawSObject);

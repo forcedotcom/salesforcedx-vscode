@@ -5,6 +5,7 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 import type { FileChangeEvent } from '@salesforce/vscode-services/v2';
+import { isNotUndefined } from 'effect/Predicate';
 import { type URI, Utils } from 'vscode-uri';
 
 const markupExtensions = 'cmp,app,intf,evt,design,auradoc,tokens';
@@ -18,7 +19,7 @@ const pathWithin = (folder: URI, uri: URI): string | undefined => {
   if (folderPath === uri.path.replace(/\/$/, '')) return '';
   return uri.path.startsWith(`${folderPath}/`) ? uri.path.slice(folderPath.length + 1) : undefined;
 };
-const isWithin = (folder: URI, uri: URI) => pathWithin(folder, uri) !== undefined;
+const isWithin = (folder: URI, uri: URI) => isNotUndefined(pathWithin(folder, uri));
 
 const deletesIndexedDirectory = (event: FileChangeEvent, directories: readonly URI[]) =>
   event.type === 'delete' && directories.some(directory => isWithin(event.uri, directory));

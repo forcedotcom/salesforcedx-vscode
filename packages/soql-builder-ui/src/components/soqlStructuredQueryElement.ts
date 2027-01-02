@@ -6,6 +6,7 @@
  */
 
 import { getOperatorValidator, SObjectFieldType, type UiOperatorValue } from '@salesforce/soql-model';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import '@vscode-elements/elements/dist/vscode-button/index.js';
 import '@vscode-elements/elements/dist/vscode-option/index.js';
 import '@vscode-elements/elements/dist/vscode-single-select/index.js';
@@ -282,7 +283,7 @@ export class SoqlStructuredQueryElement extends LitElement {
                         ? html`<span class="structured-query-select-separator" aria-hidden="true">,</span>`
                         : ''}`
                 )}
-                ${query.from !== undefined && !this.addressesEqual(query.address, this.editingFieldsAddress)
+                ${isNotUndefined(query.from) && !this.addressesEqual(query.address, this.editingFieldsAddress)
                   ? html`<span class="structured-query-select-actions"
                       ><vscode-button
                         type="button"
@@ -355,7 +356,7 @@ export class SoqlStructuredQueryElement extends LitElement {
             ? this.renderWhereDraft(query)
             : ''}
       ${this.renderOrderByClause(query)}
-      ${query.limit !== undefined || this.addressesEqual(query.address, this.editingLimitAddress)
+      ${isNotUndefined(query.limit) || this.addressesEqual(query.address, this.editingLimitAddress)
         ? html`<div class="structured-query-clause-row structured-query-limit-container">
             <span class="structured-query-line structured-query-limit structured-query-clause-label">
               <span class="structured-query-keyword">${this.labels.limit}</span>
@@ -881,7 +882,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   private hasPendingWhereComposition(query: SoqlStructuredQuery, where: SoqlWhereNode): boolean {
     const draft = this.whereCompositionDraft;
     return (
-      draft !== undefined &&
+      isNotUndefined(draft) &&
       this.addressesEqual(draft.address, query.address) &&
       draft.value !== this.serializeWhereComposition(where)
     );
@@ -1243,7 +1244,7 @@ export class SoqlStructuredQueryElement extends LitElement {
     replacement: SoqlWhereLeaf
   ): SoqlWhereNode | undefined {
     const [segment, ...remaining] = path;
-    if (segment === undefined)
+    if (isUndefined(segment))
       return node.kind === 'fieldCompare' || node.kind === 'includes' || node.kind === 'inList'
         ? replacement
         : undefined;
@@ -1277,7 +1278,7 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private removeWhereNode(node: SoqlWhereNode, path: WhereLeafPath): SoqlWhereNode | undefined {
     const [segment, ...remaining] = path;
-    if (segment === undefined) return undefined;
+    if (isUndefined(segment)) return undefined;
     if (node.kind === 'andOr' && (segment === 'left' || segment === 'right')) {
       const child = this.removeWhereNode(node[segment], remaining);
       if (child) return { ...node, [segment]: child };
@@ -1301,16 +1302,16 @@ export class SoqlStructuredQueryElement extends LitElement {
     return query.fields
       .flatMap(field => (field.kind === 'subquery' ? [field.query] : []))
       .map(child => this.queryAtAddress(child, address))
-      .find((child): child is SoqlStructuredQuery => child !== undefined);
+      .find((child): child is SoqlStructuredQuery => isNotUndefined(child));
   }
 
   private renderQueryActions(query: SoqlStructuredQuery): TemplateResult | undefined {
     const relationships = this.childRelationshipsFor(query.from);
     const canAddSubquery =
-      query.from !== undefined && relationships.length > 0 && this.subqueryDepth(query.address) < MAX_SUBQUERY_DEPTH;
+      isNotUndefined(query.from) && relationships.length > 0 && this.subqueryDepth(query.address) < MAX_SUBQUERY_DEPTH;
     const canAddOrderBy = query.orderBy.length === 0 && !this.addressesEqual(query.address, this.addingOrderByAddress);
     const canAddFilter = !query.where;
-    const canAddLimit = query.limit === undefined;
+    const canAddLimit = isUndefined(query.limit);
     if (!canAddSubquery && !canAddOrderBy && !canAddFilter && !canAddLimit) return undefined;
     if (!this.addressesEqual(query.address, this.expandedQueryActionsAddress))
       return html`<vscode-button
@@ -1567,7 +1568,7 @@ export class SoqlStructuredQueryElement extends LitElement {
   };
 
   private readonly isAppendingWhereCondition = (address: SoqlScopeAddress): boolean =>
-    this.appendingWhereCondition !== undefined && this.addressesEqual(this.appendingWhereCondition.address, address);
+    isNotUndefined(this.appendingWhereCondition) && this.addressesEqual(this.appendingWhereCondition.address, address);
 
   private readonly cancelEditingWhereLeaf = (): void => {
     this.editingWhereLeaf = undefined;
@@ -1769,7 +1770,7 @@ export class SoqlStructuredQueryElement extends LitElement {
 
   private hasScopedContent(query: SoqlStructuredQuery): boolean {
     return (
-      query.fields.length > 0 || query.orderBy.length > 0 || query.where !== undefined || query.limit !== undefined
+      query.fields.length > 0 || query.orderBy.length > 0 || isNotUndefined(query.where) || isNotUndefined(query.limit)
     );
   }
 

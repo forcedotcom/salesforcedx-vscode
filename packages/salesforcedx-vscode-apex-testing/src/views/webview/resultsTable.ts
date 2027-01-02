@@ -13,6 +13,7 @@ import type {
   ResultsLabels,
   ThresholdSetting
 } from './resultsTypes.js';
+import { isUndefined } from 'effect/Predicate';
 import { html, nothing, type TemplateResult } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -25,7 +26,7 @@ customElements.define('apex-test-coverage', ApexTestCoverageElement);
 const testOutcome = (row: ResultRow, label: string) => {
   const iconAndLabel = html`<span class="result-icon" aria-hidden="true"></span><span>${label}</span>`;
   const title = ifDefined(row.message ?? undefined);
-  return row.failure === undefined
+  return isUndefined(row.failure)
     ? html`<span class="result" data-outcome=${row.outcome} title=${title}>${iconAndLabel}</span>`
     : html`
         <button

@@ -10,7 +10,7 @@
 
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
-import { isString } from 'effect/Predicate';
+import { isNotUndefined, isString } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as cp from 'node:child_process';
 import { homedir } from 'node:os';
@@ -183,7 +183,7 @@ export const checkJavaVersion = Effect.fn('requirements.checkJavaVersion')(funct
 
   const versionMatch = stderr.match(/java\.version\s*=\s*(\d+)(?:\.(\d+))?/);
   const majorVersion = versionMatch ? Number.parseInt(versionMatch[1], 10) : undefined;
-  if (majorVersion !== undefined && majorVersion >= 11) return true;
+  if (isNotUndefined(majorVersion) && majorVersion >= 11) return true;
 
   return yield* new JavaRequirementsError({ message: nls.localize('wrong_java_version_text', SET_JAVA_DOC_LINK) });
 });

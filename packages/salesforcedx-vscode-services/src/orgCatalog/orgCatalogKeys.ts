@@ -18,6 +18,7 @@ import { pipe } from 'effect/Function';
 
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 
 const metadataComponentArtifactIdentity = (
@@ -45,7 +46,7 @@ export const findInventoryComponent = (
   reference: OrgMetadataComponentReference,
   namespace?: ArtifactNamespace
 ): OrgMetadataCatalogInternalEntry | undefined => {
-  if (namespace !== undefined)
+  if (isNotUndefined(namespace))
     return pipe(components, HashMap.get(componentIdentity(reference, namespace)), Option.getOrUndefined);
   const globalMatch = HashMap.get(components, componentIdentity(reference));
   if (Option.isSome(globalMatch)) return globalMatch.value;

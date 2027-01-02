@@ -5,13 +5,14 @@
  * For full license text, see LICENSE.txt file in the repo root or https://opensource.org/licenses/BSD-3-Clause
  */
 
+import { isUndefined } from 'effect/Predicate';
 import type { WebviewView } from 'vscode';
 
 type TrackedPanel = { view: Pick<WebviewView, 'visible'>; displayedKey: () => string | undefined };
 const results: { panel?: TrackedPanel } = {};
 
 export const isApexTestResultsVisible = (executionId?: string): boolean =>
-  results.panel?.view.visible === true && (executionId === undefined || results.panel.displayedKey() === executionId);
+  results.panel?.view.visible === true && (isUndefined(executionId) || results.panel.displayedKey() === executionId);
 
 export const trackApexTestResultsVisibility = (
   view: TrackedPanel['view'],

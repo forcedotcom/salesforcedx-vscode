@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Path from 'effect/Path';
+import { isUndefined } from 'effect/Predicate';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 import rootPackage from '../../package.json';
@@ -46,7 +47,7 @@ it('schedules only one bundle output writer per package throughout the run:web d
           Effect.flatMap(state =>
             Effect.gen(function* () {
               const [current, ...pending] = state.pending;
-              if (current === undefined) return { ...state, pending };
+              if (isUndefined(current)) return { ...state, pending };
               const { directory, script } = current;
               const id = `${directory}:${script}`;
               if (state.visited.has(id)) return { ...state, pending };

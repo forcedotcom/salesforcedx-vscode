@@ -24,7 +24,7 @@ import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import { isError } from 'effect/Predicate';
+import { isError, isNotUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as vscode from 'vscode';
 import { type URI } from 'vscode-uri';
@@ -157,7 +157,7 @@ const makeOrgCatalogWorkspace = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({
       metadataTypeCount: xmlNames.length,
       requestedComponentCount: references.length,
-      workspaceMatchCount: resolutions.filter(resolution => resolution.workspaceUri !== undefined).length
+      workspaceMatchCount: resolutions.filter(resolution => isNotUndefined(resolution.workspaceUri)).length
     });
     return resolutions;
   });

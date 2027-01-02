@@ -17,6 +17,7 @@ import * as Cache from 'effect/Cache';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import { isNotUndefined } from 'effect/Predicate';
 import * as PubSub from 'effect/PubSub';
 import * as Stream from 'effect/Stream';
 import { uriToPath } from '../vscode/uriUtils.js';
@@ -30,7 +31,7 @@ const spanSafeKeys: readonly string[] = [
   SfConfigProperties.DISABLE_TELEMETRY
 ];
 const spanSafeConfig = (config: Record<string, unknown>) =>
-  Object.fromEntries(spanSafeKeys.filter(key => config[key] !== undefined).map(key => [key, config[key]]));
+  Object.fromEntries(spanSafeKeys.filter(key => isNotUndefined(config[key])).map(key => [key, config[key]]));
 const createAggregator = (projectPath: string) =>
   Effect.tryPromise({
     try: () => ConfigAggregator.create({ projectPath }),

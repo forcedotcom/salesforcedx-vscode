@@ -11,6 +11,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
@@ -70,7 +71,7 @@ const buildUserQuickPickItems = (records: UserRecord[], excludeUserId: string): 
     }));
 
 const isUserQuickPickItem = (item: vscode.QuickPickItem | undefined): item is UserQuickPickItem =>
-  item !== undefined && 'userId' in item;
+  isNotUndefined(item) && 'userId' in item;
 
 /** Coerce jsforce search records (untyped) to UserRecord[]. */
 const toUserRecords = (searchRecords: { [field: string]: unknown }[]): UserRecord[] =>

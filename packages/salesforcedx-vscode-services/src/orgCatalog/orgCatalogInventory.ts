@@ -51,33 +51,32 @@ const makeOrgCatalogInventory = Effect.gen(function* () {
       const restored = yield* state.getPersistedInventory(orgId, xmlName);
       const restoreComplete = isNotUndefined(restored) && restored.complete !== false;
       const restoresRequestedComponent =
-        requestedReference !== undefined &&
+        isNotUndefined(requestedReference) &&
         restored?.components.some(component => component.fullName === requestedReference.fullName);
       const restoredInventory = !isNotUndefined(restored)
         ? undefined
         : restoreComplete || restoresRequestedComponent
           ? { components: restored.components, folders: restored.folders }
           : undefined;
-      const listOrgComponents =
-        restoredInventory !== undefined
-          ? Effect.succeed(restoredInventory)
-          : Match.value(FOLDERED_METADATA_TYPES.has(xmlName)).pipe(
-              Match.when(true, () =>
-                Effect.gen(function* () {
-                  const folders = yield* metadataDescribeService.listMetadataFolders(xmlName, orgId);
-                  const folderComponents = yield* Effect.all(
-                    folders.map(folder => metadataDescribeService.listMetadata(xmlName, folder.fullName, orgId)),
-                    { concurrency: 10 }
-                  );
-                  return { components: folderComponents.flat(), folders };
-                })
-              ),
-              Match.orElse(() =>
-                metadataDescribeService
-                  .listMetadata(xmlName, undefined, orgId)
-                  .pipe(Effect.map(components => ({ components, folders: [] })))
-              )
-            );
+      const listOrgComponents = isNotUndefined(restoredInventory)
+        ? Effect.succeed(restoredInventory)
+        : Match.value(FOLDERED_METADATA_TYPES.has(xmlName)).pipe(
+            Match.when(true, () =>
+              Effect.gen(function* () {
+                const folders = yield* metadataDescribeService.listMetadataFolders(xmlName, orgId);
+                const folderComponents = yield* Effect.all(
+                  folders.map(folder => metadataDescribeService.listMetadata(xmlName, folder.fullName, orgId)),
+                  { concurrency: 10 }
+                );
+                return { components: folderComponents.flat(), folders };
+              })
+            ),
+            Match.orElse(() =>
+              metadataDescribeService
+                .listMetadata(xmlName, undefined, orgId)
+                .pipe(Effect.map(components => ({ components, folders: [] })))
+            )
+          );
       const [orgListing, workspaceInventory] = yield* Effect.all(
         [listOrgComponents, workspace.scanWorkspaceInventory(xmlName)],
         { concurrency: 'unbounded' }

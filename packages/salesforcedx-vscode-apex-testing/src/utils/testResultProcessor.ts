@@ -6,6 +6,7 @@
  */
 import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Effect from 'effect/Effect';
+import { isUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { FAIL_RESULT, PASS_RESULT, SKIP_RESULT } from '../constants';
 import { nls } from '../messages';
@@ -113,7 +114,7 @@ export const updateTestRunResults = (params: {
         }
 
         run.failed(testItem, message, runTime);
-        if (testResult.methodName === undefined) classResult.messages.push(message);
+        if (isUndefined(testResult.methodName)) classResult.messages.push(message);
         classResult.failed++;
         classResult.duration += runTime;
       } else if (outcomeStr === SKIP_RESULT) {

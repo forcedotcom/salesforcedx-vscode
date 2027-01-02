@@ -9,6 +9,7 @@ import * as Console from 'effect/Console';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Order from 'effect/Order';
+import { isUndefined } from 'effect/Predicate';
 import * as vscode from 'vscode';
 import { URI, Utils } from 'vscode-uri';
 import { nls } from '../../messages';
@@ -590,7 +591,7 @@ class LwcTestController {
         // Jest may write partial results even with exitCode > 0 (e.g., syntax error in one file
         // of a multi-file run). We'll attempt to read results and show both captured error and
         // any partial test results Jest produced.
-        if (exitCode === undefined || exitCode > 0) {
+        if (isUndefined(exitCode) || exitCode > 0) {
           taskCrashed = true;
           let errorMessage = `Jest test suite failed to run (exit code ${exitCode})`;
           let errorDetail = 'The test suite crashed before producing results.';

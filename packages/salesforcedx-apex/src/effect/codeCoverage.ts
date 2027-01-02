@@ -188,7 +188,7 @@ export const addCodeCoverage = Effect.fn('Apex.addCodeCoverage')(function* (
     )
   );
   const coverageByTest = result.tests.map(test =>
-    test.category === 'Flow' || test.methodName === undefined
+    test.category === 'Flow' || isUndefined(test.methodName)
       ? undefined
       : perClass.get(`${test.apexClass.id}-${test.methodName}`)
   );

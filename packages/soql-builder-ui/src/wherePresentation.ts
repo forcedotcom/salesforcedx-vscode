@@ -15,6 +15,7 @@ import {
   type LiteralType,
   type UiOperatorValue
 } from '@salesforce/soql-model';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 
 export type WhereOperatorOption = {
   readonly displayValue: string;
@@ -92,7 +93,7 @@ export const isWhereOperatorValue = (value: string): value is UiOperatorValue =>
 
 export const operatorForCondition = (condition: SoqlWhereCondition['condition']): UiOperatorValue => {
   const rawValue = condition.compareValue?.value;
-  if (condition.operator !== 'LIKE' || rawValue === undefined) {
+  if (condition.operator !== 'LIKE' || isUndefined(rawValue)) {
     return whereOperatorOptions.find(option => option.modelValue === condition.operator)?.value ?? 'EQ';
   }
   const value = toDisplayString(rawValue);
@@ -104,7 +105,7 @@ export const operatorForCondition = (condition: SoqlWhereCondition['condition'])
 export const displayWhereValue = (condition: SoqlWhereCondition['condition']): string => {
   if (condition.values) return condition.values.map(literal => literal.value).join(', ');
   const rawValue = condition.compareValue?.value;
-  if (rawValue === undefined) return '';
+  if (isUndefined(rawValue)) return '';
   const display = condition.compareValue?.type === 'STRING' ? toDisplayString(rawValue) : rawValue;
   return specialLikeOperators.has(operatorForCondition(condition)) ? stripWildcards(display) : display;
 };
@@ -127,7 +128,7 @@ export const validateWhereCondition = (
   );
   const fieldType = toFieldType(field?.type ?? '');
   const displayValue = toDisplayString(value);
-  const hasResolvedField = field !== undefined;
+  const hasResolvedField = isNotUndefined(field);
   const normalized = isMultipleWhereOperator(operator)
     ? value
     : !hasResolvedField
@@ -157,7 +158,7 @@ export const validateWhereCondition = (
   if (!validOperator.isValid)
     return { _tag: 'Invalid', criteriaError: undefined, operatorError: validOperator.message };
   const modelValue = whereOperatorOptions.find(option => option.value === operator)?.modelValue;
-  if (modelValue === undefined) return { _tag: 'Invalid', criteriaError: undefined, operatorError: undefined };
+  if (isUndefined(modelValue)) return { _tag: 'Invalid', criteriaError: undefined, operatorError: undefined };
   const type = literalType(fieldType, normalized);
   return isMultipleWhereOperator(operator)
     ? {

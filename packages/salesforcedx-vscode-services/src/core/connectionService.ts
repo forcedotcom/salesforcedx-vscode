@@ -39,7 +39,7 @@ import * as Hash from 'effect/Hash';
 import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
-import { isObject, isUndefined } from 'effect/Predicate';
+import { isNotUndefined, isObject, isUndefined } from 'effect/Predicate';
 import * as Rec from 'effect/Record';
 import * as Redacted from 'effect/Redacted';
 import * as Ref from 'effect/Ref';
@@ -390,7 +390,7 @@ export const ConnectionServiceLayer = Layer.effectContext(
           orgEdition: Option.getOrUndefined(fields?.orgEdition ?? Option.none()),
           cliId: Option.getOrUndefined(installId)
         },
-        value => value !== undefined
+        value => isNotUndefined(value)
       );
       yield* Effect.annotateCurrentSpan({
         ...updates,

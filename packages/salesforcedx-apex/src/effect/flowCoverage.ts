@@ -18,7 +18,7 @@ import {
 import * as Arr from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import * as Iterable from 'effect/Iterable';
-import { isNotNull, isNotUndefined } from 'effect/Predicate';
+import { isNotNull, isNotUndefined, isUndefined } from 'effect/Predicate';
 import type * as Schema from 'effect/Schema';
 import { QUERY_RECORD_LIMIT } from '../tests/constants.js';
 import { type FlowTestResultRow } from './flowTestResults.js';
@@ -90,7 +90,7 @@ const lookupSyncCoverage = Effect.fn('Apex.lookupSyncFlowCoverage')(function* (
   requestStartTime?: number
 ) {
   // Salesforce LastModifiedDate has one-second precision.
-  const startTime = requestStartTime === undefined ? undefined : Math.floor(requestStartTime / 1000) * 1000;
+  const startTime = isUndefined(requestStartTime) ? undefined : Math.floor(requestStartTime / 1000) * 1000;
   const flowTests = yield* queryByValues(
     connection,
     FlowTest,
@@ -126,7 +126,7 @@ const lookupSyncCoverage = Effect.fn('Apex.lookupSyncFlowCoverage')(function* (
 const coverageForTest = ({ row, startTime, versionNumber }: CoverageRow, passed: boolean): PerTestFlowCoverage => {
   if (!row) return { status: 'unavailable', unavailableReason: 'No flow coverage was recorded for this test' };
   if (row.IsStale) return { status: 'unavailable', unavailableReason: 'Flow coverage is marked stale' };
-  if (startTime !== undefined && Date.parse(row.LastModifiedDate) < startTime) {
+  if (isNotUndefined(startTime) && Date.parse(row.LastModifiedDate) < startTime) {
     return { status: 'unavailable', unavailableReason: 'Flow coverage was not updated by this run' };
   }
   const covered = row.NumElementsCovered ?? 0;
@@ -229,7 +229,7 @@ export const addFlowCoverage = Effect.fn('Apex.addFlowCoverage')(function* (
   const flowTestRunCoverage = runCoverage([...coverage.values()]);
   return {
     ...result,
-    summary: { ...result.summary, ...(flowTestRunCoverage !== undefined ? { flowTestRunCoverage } : {}) },
+    summary: { ...result.summary, ...(isNotUndefined(flowTestRunCoverage) ? { flowTestRunCoverage } : {}) },
     tests: result.tests.map(test => (test.category === 'Flow' ? { ...test, flowCoverage: coverage.get(test) } : test))
   };
 });

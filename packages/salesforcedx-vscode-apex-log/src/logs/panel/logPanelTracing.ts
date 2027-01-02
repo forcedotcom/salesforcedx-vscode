@@ -12,6 +12,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Match from 'effect/Match';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
@@ -67,18 +68,17 @@ export const makePanelTracing = Effect.fn('ApexLog.makePanelTracing')(function* 
     const now = yield* Clock.currentTimeMillis;
     const expiration = data.flag?.expirationDate.getTime();
     const flag =
-      data.flag && expiration !== undefined && expiration > now
+      data.flag && isNotUndefined(expiration) && expiration > now
         ? { id: data.flag.id, expiration, debugLevel: data.flag.debugLevelName }
         : undefined;
     const minutes = data.available
       ? yield* readDefaultDurationMinutes().pipe(Effect.orElseSucceed(() => undefined))
       : undefined;
-    const durationHint =
-      minutes === undefined
-        ? undefined
-        : minutes === 1
-          ? nls.localize(flag ? 'log_panel_trace_extend_minute' : 'log_panel_trace_start_minute')
-          : nls.localize(flag ? 'log_panel_trace_extend_minutes' : 'log_panel_trace_start_minutes', String(minutes));
+    const durationHint = isUndefined(minutes)
+      ? undefined
+      : minutes === 1
+        ? nls.localize(flag ? 'log_panel_trace_extend_minute' : 'log_panel_trace_start_minute')
+        : nls.localize(flag ? 'log_panel_trace_extend_minutes' : 'log_panel_trace_start_minutes', String(minutes));
     yield* Effect.promise(() =>
       view.webview.postMessage({
         type: 'trace',
@@ -167,7 +167,7 @@ export const makePanelTracing = Effect.fn('ApexLog.makePanelTracing')(function* 
       const expiration = data.flag?.expirationDate.getTime();
       return Stream.fromEffect(publishTrace(data)).pipe(
         Stream.concat(
-          expiration !== undefined
+          isNotUndefined(expiration)
             ? Stream.fromEffect(
                 Clock.currentTimeMillis.pipe(
                   Effect.flatMap(now => Effect.sleep(Duration.millis(Math.max(0, expiration - now)))),

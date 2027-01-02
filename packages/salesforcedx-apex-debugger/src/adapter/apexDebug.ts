@@ -34,7 +34,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import { constUndefined } from 'effect/Function';
 import * as Option from 'effect/Option';
-import { isError, isNull, isTagged } from 'effect/Predicate';
+import { isError, isNotUndefined, isNull, isTagged, isUndefined } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import * as Result from 'effect/Result';
 import * as os from 'node:os';
@@ -142,7 +142,7 @@ export class ApexVariable extends Variable {
   constructor(value: Value, kind: ApexVariableKind, variableReference?: number, numOfChildren?: number) {
     // For collection types, pass numOfChildren as indexedVariables to parent constructor
     const indexedVariables =
-      kind === ApexVariableKind.Collection && numOfChildren !== undefined && numOfChildren > 0
+      kind === ApexVariableKind.Collection && isNotUndefined(numOfChildren) && numOfChildren > 0
         ? numOfChildren
         : undefined;
 
@@ -154,7 +154,7 @@ export class ApexVariable extends Variable {
     this.slot = 'slot' in value && typeof value.slot === 'number' ? value.slot : Number.MAX_SAFE_INTEGER;
 
     // Explicitly set indexedVariables if the parent constructor didn't set it properly
-    if (kind === ApexVariableKind.Collection && numOfChildren !== undefined && numOfChildren > 0) {
+    if (kind === ApexVariableKind.Collection && isNotUndefined(numOfChildren) && numOfChildren > 0) {
       this.indexedVariables = numOfChildren;
     }
   }
@@ -166,11 +166,11 @@ export class ApexVariable extends Variable {
     // violation against the `value?: string` contract (commands/protocol.ts) that previously
     // template-coerced to `[object Object]`. When no usable display string is present, fall back to the
     // type label so the value column stays meaningful. See W-23095412 (server-side fix tracked separately).
-    if (value.ref !== undefined && typeof value.value !== 'string') {
+    if (isNotUndefined(value.ref) && typeof value.value !== 'string') {
       return value.nameForMessages;
     }
 
-    if (value.value === undefined || isNull(value.value)) {
+    if (isUndefined(value.value) || isNull(value.value)) {
       // We want to explicitly display null for null values (no type info for strings).
       return 'null';
     }
@@ -669,7 +669,7 @@ export class ApexDebug extends LoggingDebugSession {
     } catch (error) {
       this.reportSessionError(response, error);
       // telemetry for expired session or invalid org-isv-debugger-sid (authentication error)
-      if (error === undefined) {
+      if (isUndefined(error)) {
         this.sendEvent(
           new Event(SEND_METRIC_EVENT, {
             subject: nls.localize('isv_debugger_session_authentication_invalid'),
@@ -1180,7 +1180,7 @@ export class ApexDebug extends LoggingDebugSession {
   }
 
   public getNumberOfChildren(variableReference: number | undefined): number | undefined {
-    if (variableReference !== undefined) {
+    if (isNotUndefined(variableReference)) {
       const variableContainer = this.variableHandles.get(variableReference);
       if (variableContainer) {
         return variableContainer.getNumberOfChildren();
@@ -1192,7 +1192,7 @@ export class ApexDebug extends LoggingDebugSession {
     requestId: string,
     apexId: number | undefined
   ): Promise<number | undefined> {
-    if (apexId === undefined) {
+    if (isUndefined(apexId)) {
       return;
     }
     if (!this.variableContainerReferenceByApexId.has(apexId)) {
@@ -1276,7 +1276,7 @@ export class ApexDebug extends LoggingDebugSession {
 
   public reportSessionError(response: DebugProtocol.Response, error: unknown): void {
     response.success = false;
-    if (error === undefined) {
+    if (isUndefined(error)) {
       return;
     }
     if (!isError(error)) {
@@ -1390,7 +1390,7 @@ export class ApexDebug extends LoggingDebugSession {
 
   private handleRequestFinished(message: DebuggerMessage): void {
     const threadId = this.getThreadIdFromRequestId(message.sobject.RequestId);
-    if (threadId !== undefined) {
+    if (isNotUndefined(threadId)) {
       this.logEvent(message);
       this.requestThreads.delete(threadId);
       this.sendEvent(new ThreadEvent('exited', threadId));
@@ -1414,7 +1414,7 @@ export class ApexDebug extends LoggingDebugSession {
 
   private handleResumed(message: DebuggerMessage): void {
     const threadId = this.getThreadIdFromRequestId(message.sobject.RequestId);
-    if (threadId !== undefined) {
+    if (isNotUndefined(threadId)) {
       this.logEvent(message);
     }
   }
@@ -1436,7 +1436,7 @@ export class ApexDebug extends LoggingDebugSession {
   private handleStopped(message: DebuggerMessage): void {
     const threadId = this.getThreadIdFromRequestId(message.sobject.RequestId);
 
-    if (threadId !== undefined) {
+    if (isNotUndefined(threadId)) {
       // cleanup everything that's no longer valid after a stop event
       // but only if only one request is currently debugged (we wan't to preserve the info for a second request)
       if (this.requestThreads.size === 1) {

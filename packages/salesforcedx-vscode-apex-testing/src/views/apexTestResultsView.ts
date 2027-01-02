@@ -10,6 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as HashMap from 'effect/HashMap';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
+import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
@@ -241,7 +242,7 @@ const buildTable = (
         };
       })
     : [];
-  if (live && live.finishedAt === undefined && live.phase !== 'canceling') {
+  if (live && isUndefined(live.finishedAt) && live.phase !== 'canceling') {
     const seen = new Set(rows.map(row => row.name));
     rows.push(
       ...live.methods
@@ -379,8 +380,8 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
         activeRun: active && { key: active.id, label: liveStatus(active) },
         live: shownLive && {
           label: liveStatus(shownLive),
-          monitoring: shownLive.finishedAt === undefined || shownLive.phase === 'finalizing',
-          showProgress: shownLive.finishedAt === undefined && shownLive.phase !== 'canceling',
+          monitoring: isUndefined(shownLive.finishedAt) || shownLive.phase === 'finalizing',
+          showProgress: isUndefined(shownLive.finishedAt) && shownLive.phase !== 'canceling',
           error: shownLive.error,
           counts: shownLive.result && describeOutcome(shownLive.result.summary),
           ...getLiveProgress(shownLive)
@@ -467,7 +468,7 @@ const resolveResultsView = (extensionUri: URI, view: vscode.WebviewView) => {
 
   const copyUncovered = Effect.fn('ApexTestResults.copyUncovered')(function* (renderId: number, action: number) {
     const content = display.copyText.get(action);
-    if (renderId !== display.id || content === undefined) return;
+    if (renderId !== display.id || isUndefined(content)) return;
     yield* recordAction('copyUncovered');
     yield* Effect.tryPromise(() => vscode.env.clipboard.writeText(content)).pipe(
       Effect.tap(() =>

@@ -11,7 +11,7 @@ import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
 import * as Yaml from 'effect/encoding/Yaml';
-import { isNotUndefined, isObject } from 'effect/Predicate';
+import { isNotUndefined, isObject, isUndefined } from 'effect/Predicate';
 import * as Stream from 'effect/Stream';
 import * as path from 'node:path';
 import type { OpenAPIV3 } from 'openapi-types';
@@ -258,16 +258,15 @@ export const buildEsrMetadata = Effect.fn('ApexOas.Esr.buildEsrMetadata')(functi
     ? // The class name is the part before the second to last underscore
       baseName.split('_').slice(0, -2).join('_')
     : baseName;
-  const registration =
-    existingContent === undefined
-      ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, yaml)
-      : yield* Effect.fromResult(Xml.parse(existingContent)).pipe(
-          Effect.filterOrFail(
-            root => root.name === externalServiceRegistrationElementName,
-            () => new OasGenerationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') })
-          ),
-          Effect.map(root => updateRegistration(root, ctx, yaml))
-        );
+  const registration = isUndefined(existingContent)
+    ? createRegistration(ctx, extractInfoProperties(ctx.oasSpec).description, className, yaml)
+    : yield* Effect.fromResult(Xml.parse(existingContent)).pipe(
+        Effect.filterOrFail(
+          root => root.name === externalServiceRegistrationElementName,
+          () => new OasGenerationFailed({ message: nls.localize('invalid_file_for_generating_oas_doc') })
+        ),
+        Effect.map(root => updateRegistration(root, ctx, yaml))
+      );
   const events: Xml.Event[] = [
     { _tag: 'Declaration', version: '1.0', encoding: 'UTF-8' },
     { _tag: 'Text', text: '\n' },

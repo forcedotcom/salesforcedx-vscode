@@ -17,7 +17,7 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import { isError, isNullish } from 'effect/Predicate';
+import { isError, isNotUndefined, isNullish, isUndefined } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
 
@@ -123,7 +123,7 @@ const latestChecks = (checks: readonly HeadCheck[]): readonly HeadCheck[] => [
   ...checks
     .reduce((byKey, check) => {
       const previous = byKey.get(check.key);
-      if (previous === undefined || check.id > previous.id) byKey.set(check.key, check);
+      if (isUndefined(previous) || check.id > previous.id) byKey.set(check.key, check);
       return byKey;
     }, new Map<string, HeadCheck>())
     .values()
@@ -208,13 +208,12 @@ const retryAfterMillis = (cause: unknown, nowMillis: number) => {
   const retryAfter = header(cause.response, 'retry-after');
   const remaining = header(cause.response, 'x-ratelimit-remaining');
   const reset = header(cause.response, 'x-ratelimit-reset');
-  if (cause.status !== 429 && remaining !== '0' && retryAfter === undefined) return undefined;
-  const millis =
-    retryAfter !== undefined
-      ? Number(retryAfter) * 1000
-      : reset !== undefined
-        ? Math.max(0, Number(reset) * 1000 - nowMillis)
-        : 1000;
+  if (cause.status !== 429 && remaining !== '0' && isUndefined(retryAfter)) return undefined;
+  const millis = isNotUndefined(retryAfter)
+    ? Number(retryAfter) * 1000
+    : isNotUndefined(reset)
+      ? Math.max(0, Number(reset) * 1000 - nowMillis)
+      : 1000;
   return Number.isFinite(millis) ? Math.min(millis, maxRateLimitWait) : 1000;
 };
 
@@ -227,7 +226,7 @@ const toError = (method: string, path: string, cause: unknown, nowMillis: number
     status: isRequestError(cause) ? cause.status : isGraphqlResponseError(cause) ? 200 : 0,
     method,
     path,
-    ...(wait === undefined ? {} : { retryAfterMillis: wait })
+    ...(isUndefined(wait) ? {} : { retryAfterMillis: wait })
   });
 };
 
@@ -241,7 +240,7 @@ const run = <A>(method: string, path: string, request: () => Promise<A>) => {
   );
   return once.pipe(
     Effect.catchTag('GitHubRequestError', error =>
-      error.retryAfterMillis === undefined
+      isUndefined(error.retryAfterMillis)
         ? Effect.fail(error)
         : Effect.sleep(Duration.millis(error.retryAfterMillis)).pipe(Effect.andThen(once))
     )

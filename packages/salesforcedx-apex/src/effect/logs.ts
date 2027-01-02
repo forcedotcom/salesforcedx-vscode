@@ -138,10 +138,17 @@ export const getLogIds = Effect.fn('Apex.getLogIds')(function* (connection: Conn
         : operationError('getLogs', cause);
     })
   );
-  if (decoded.dateRange !== undefined) {
+  // Narrow the whole options union so the remaining branch still guarantees a log ID.
+  type CountOptions = Extract<typeof decoded, { numberOfLogs: number }>;
+  type IdOptions = Extract<typeof decoded, { logId: ApexLogListItem['Id'] }>;
+  const hasDateRange = (value: typeof decoded): value is Extract<typeof decoded, { dateRange: unknown }> =>
+    isNotUndefined(value.dateRange);
+  const hasNumberOfLogs = (value: typeof decoded): value is CountOptions | (IdOptions & { numberOfLogs: number }) =>
+    isNotUndefined(value.numberOfLogs);
+  if (hasDateRange(decoded)) {
     return yield* listLogs(connection, decoded.dateRange).pipe(Effect.map(records => records.map(record => record.Id)));
   }
-  if (decoded.numberOfLogs !== undefined) {
+  if (hasNumberOfLogs(decoded)) {
     return yield* getLogRecords(connection, decoded.numberOfLogs).pipe(
       Effect.map(records => records.map(record => record.Id))
     );

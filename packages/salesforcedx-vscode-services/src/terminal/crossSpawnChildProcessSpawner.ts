@@ -87,7 +87,7 @@ const terminate = Effect.fn('CrossSpawnChildProcessSpawner.terminate')(function*
     if (!process.isClosed()) process.handle.kill(signal);
   });
   const closed = Effect.promise(() => process.closed).pipe(Effect.asVoid);
-  return yield* options?.forceKillAfter === undefined
+  return yield* isUndefined(options?.forceKillAfter)
     ? closed
     : closed.pipe(
         Effect.timeoutOrElse({

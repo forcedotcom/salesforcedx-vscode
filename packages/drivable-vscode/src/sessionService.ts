@@ -21,7 +21,7 @@ import * as Layer from 'effect/Layer';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
-import { isNull } from 'effect/Predicate';
+import { isNotUndefined, isNull } from 'effect/Predicate';
 import * as Queue from 'effect/Queue';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
@@ -219,7 +219,7 @@ const launchEnvironment = (): Record<string, string> => {
   } = process.env;
   return Object.fromEntries(
     Object.entries(environment).filter(
-      (entry): entry is [string, string] => !entry[0].startsWith('VSCODE_') && entry[1] !== undefined
+      (entry): entry is [string, string] => !entry[0].startsWith('VSCODE_') && isNotUndefined(entry[1])
     )
   );
 };
@@ -609,7 +609,7 @@ const makeSessionService = Effect.gen(function* () {
       const observe = Effect.suspend(observeSession);
       const act = Effect.fn('SessionService.act')(function* (action: DrivableVscodeAction) {
         const current = yield* requireOpen;
-        if (action.observationSequence !== undefined && action.observationSequence !== current.observationSequence) {
+        if (isNotUndefined(action.observationSequence) && action.observationSequence !== current.observationSequence) {
           return yield* new DrivableVscodeStaleObservationError({
             message: `Stale observation ${action.observationSequence}; latest observation is ${current.observationSequence}`,
             requestedSequence: action.observationSequence,
@@ -739,7 +739,7 @@ const makeSessionService = Effect.gen(function* () {
           Exit.match(evidenceExit, { onFailure: Cause.pretty, onSuccess: () => undefined }),
           Exit.match(releaseExit, { onFailure: Cause.pretty, onSuccess: () => undefined }),
           Exit.match(scopeClose, { onFailure: Cause.pretty, onSuccess: () => undefined })
-        ].filter((failure): failure is string => failure !== undefined);
+        ].filter((failure): failure is string => isNotUndefined(failure));
         const limitations = [
           'Native OS dialogs and external windows are outside Playwright Electron page coverage.',
           ...phaseFailures
@@ -786,7 +786,7 @@ const makeSessionService = Effect.gen(function* () {
           Exit.match(releaseExit, { onFailure: Cause.pretty, onSuccess: () => undefined }),
           Exit.match(scopeClose, { onFailure: Cause.pretty, onSuccess: () => undefined }),
           Exit.match(finishArtifactsExit, { onFailure: Cause.pretty, onSuccess: () => undefined })
-        ].filter((failure): failure is string => failure !== undefined);
+        ].filter((failure): failure is string => isNotUndefined(failure));
         if (failures.length > 0) {
           return yield* teardownFailure('Drivable VS Code session teardown failed', failures.join('\n'));
         }

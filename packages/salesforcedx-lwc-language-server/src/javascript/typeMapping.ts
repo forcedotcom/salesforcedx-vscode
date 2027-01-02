@@ -64,7 +64,7 @@ type DecoratorValType = (typeof decoratorTypeMap)[DecoratorKeyType];
  */
 const stripKeysWithUndefinedVals = <T extends Record<string, unknown>>(obj: T): T =>
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-  Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined)) as T;
+  Object.fromEntries(Object.entries(obj).filter(([, value]) => isNotUndefined(value))) as T;
 
 const externalToInternalLoc = (ext?: SourceLocation): InternalLocation | undefined => {
   if (!ext) {

@@ -57,6 +57,7 @@ import { packageJsonWireitNoRedundantLockfile } from './packageJsonWireitNoRedun
 import { preferEffectArrayEnsure } from './preferEffectArrayEnsure';
 import { preferEffectPipeSteps } from './preferEffectPipeSteps';
 import { preferEffectStringTrim } from './preferEffectStringTrim';
+import { preferEffectUndefinedPredicate } from './preferEffectUndefinedPredicate';
 import { queryBuilderHtmlI18nKeys } from './queryBuilderHtmlI18nKeys';
 import { requireEffectFnSpanName } from './requireEffectFnSpanName';
 import { vscodeignoreContributesConflict } from './vscodeignoreContributesConflict';
@@ -101,6 +102,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'prefer-effect-array-ensure': preferEffectArrayEnsure,
     'prefer-effect-pipe-steps': preferEffectPipeSteps,
     'prefer-effect-string-trim': preferEffectStringTrim,
+    'prefer-effect-undefined-predicate': preferEffectUndefinedPredicate,
     'query-builder-html-i18n-keys': queryBuilderHtmlI18nKeys,
     'no-vscode-message-literals': noVscodeMessageLiterals,
     'no-vscode-progress-title-literals': noVscodeProgressTitleLiterals,

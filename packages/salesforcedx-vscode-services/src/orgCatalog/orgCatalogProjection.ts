@@ -20,6 +20,7 @@ import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as HashMap from 'effect/HashMap';
 import * as Option from 'effect/Option';
+import { isNotUndefined } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import { type URI } from 'vscode-uri';
@@ -154,7 +155,7 @@ export const projectChildren = Effect.fn('projectChildren')(function* (
             orgId,
             observedAt: inventory.observedAt,
             provenance:
-              folder !== undefined || descendants.some(entry => entry.inOrg)
+              isNotUndefined(folder) || descendants.some(entry => entry.inOrg)
                 ? descendants.some(entry => entry.inWorkspace)
                   ? ('metadata-api+workspace' as const)
                   : ('metadata-api' as const)
@@ -168,7 +169,7 @@ export const projectChildren = Effect.fn('projectChildren')(function* (
             lastModifiedByName: folder?.lastModifiedByName,
             lastModifiedDate: folder?.lastModifiedDate,
             remoteLastModifiedDate: folder?.lastModifiedDate,
-            inOrg: folder !== undefined || descendants.some(entry => entry.inOrg),
+            inOrg: isNotUndefined(folder) || descendants.some(entry => entry.inOrg),
             inWorkspace: descendants.some(entry => entry.inWorkspace),
             ...(inventory.workspacePresenceAvailable === false ? { workspacePresenceAvailable: false } : {})
           };

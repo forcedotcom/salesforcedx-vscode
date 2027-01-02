@@ -7,6 +7,7 @@
 import { ExtensionProviderService } from '@salesforce/effect-ext-utils';
 import * as Effect from 'effect/Effect';
 import * as Xml from 'effect/encoding/Xml';
+import { isUndefined } from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 import * as path from 'node:path';
 import type { URI } from 'vscode-uri';
@@ -85,7 +86,7 @@ export const validateOpenApiDocument = Effect.fn('ApexOas.Command.validateOpenAp
   yield* createProblemTabEntriesForOasDocument(
     fullPath,
     diagnostics,
-    embeddedXml === undefined ? undefined : { xml: embeddedXml, yaml }
+    isUndefined(embeddedXml) ? undefined : { xml: embeddedXml, yaml }
   );
 
   yield* notificationMode.showSuccessNotification(

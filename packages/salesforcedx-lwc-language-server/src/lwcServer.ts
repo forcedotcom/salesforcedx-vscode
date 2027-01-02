@@ -360,7 +360,7 @@ export class LwcServer {
         })
       );
       // A null hover still means the LWC provider handled this document.
-      if (lwcHover !== undefined) return lwcHover;
+      if (isNotUndefined(lwcHover)) return lwcHover;
 
       return yield* Effect.tryPromise(async () => {
         if (await this.context.isAuraMarkup(doc)) {

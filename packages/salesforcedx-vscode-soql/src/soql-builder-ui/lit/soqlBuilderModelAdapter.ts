@@ -526,7 +526,7 @@ const conditionFromWhereNode = (node: SoqlWhereNode): Condition | undefined => {
 };
 
 const whereFromRoot = (root: SoqlWhereNode | undefined): WhereImpl | undefined => {
-  if (root === undefined) return undefined;
+  if (Predicate.isUndefined(root)) return undefined;
   const condition = conditionFromWhereNode(root);
   return condition ? new WhereImpl(condition) : undefined;
 };

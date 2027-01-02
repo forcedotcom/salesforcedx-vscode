@@ -6,6 +6,7 @@
  */
 
 import type { CoverageMode, CoverageEntry, CoverageGaps, ResultRow, ResultsLabels } from './resultsTypes.js';
+import { isNotUndefined, isUndefined } from 'effect/Predicate';
 import { html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -14,7 +15,7 @@ import { uncoveredLines } from './coverageGaps.js';
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 
 const coveragePercentage = ({ percentage, low }: CoverageEntry, labels: ResultsLabels) =>
-  percentage === undefined
+  isUndefined(percentage)
     ? labels.unavailable
     : html`<span class=${low ? 'low' : 'meets-threshold'}
         >${percent.format(percentage / 100)}<span class="visually-hidden">
@@ -44,7 +45,7 @@ const coverageList = (
           </button>
           <div class="coverage-data">
             ${coveragePercentage(entry, labels)}
-            ${gaps[entry.action] && row.action !== undefined
+            ${gaps[entry.action] && isNotUndefined(row.action)
               ? uncoveredLines(entry, gaps[entry.action], row.action, labels)
               : nothing}
           </div>

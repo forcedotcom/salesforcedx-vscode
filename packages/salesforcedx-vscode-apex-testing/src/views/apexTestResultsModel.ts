@@ -10,6 +10,7 @@ import type { TestResult } from '@salesforce/vscode-services/v2';
 import * as Arr from 'effect/Array';
 import * as Filter from 'effect/Filter';
 import * as Order from 'effect/Order';
+import { isNotUndefined } from 'effect/Predicate';
 
 const isFailure = (outcome: TestResult['tests'][number]['outcome']) => outcome === 'Fail' || outcome === 'CompileFail';
 
@@ -106,7 +107,7 @@ export const buildResultRows = (result: TestResult, coverageThreshold: number, p
         coverageKey(entry.apexId),
         {
           percentage,
-          low: percentage !== undefined && percentage < coverageThreshold,
+          low: isNotUndefined(percentage) && percentage < coverageThreshold,
           uncovered: summarizeUncoveredLines(entry.uncoveredLines),
           type: entry.type
         }
