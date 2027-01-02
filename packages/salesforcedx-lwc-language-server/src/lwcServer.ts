@@ -15,6 +15,7 @@ import {
   LWC_SERVER_READY_NOTIFICATION
 } from '@salesforce/salesforcedx-lightning-lsp-common';
 import { getErrorMessage } from '@salesforce/salesforcedx-utils';
+import * as Arr from 'effect/Array';
 import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -137,8 +138,8 @@ export class LwcServer {
   public readonly connection: Connection;
   public readonly documents: TextDocuments<TextDocument> = new TextDocuments(TextDocument);
   protected context!: LWCWorkspaceContext;
-  public workspaceFolders!: WorkspaceFolder[];
-  public workspaceRoots!: NormalizedPath[];
+  public workspaceFolders!: Arr.NonEmptyArray<WorkspaceFolder>;
+  public workspaceRoots!: Arr.NonEmptyArray<NormalizedPath>;
   /** Set to true when performDelayedInitialization completes successfully (for tests and client). */
   public isDelayedInitializationComplete = false;
   public componentIndexer!: ComponentIndexer;
@@ -172,6 +173,12 @@ export class LwcServer {
   }
 
   public onInitialize(params: InitializeParams): InitializeResult | ResponseError<InitializeError> {
+    const { workspaceFolders } = params;
+    if (!workspaceFolders || !Arr.isArrayNonEmpty(workspaceFolders)) {
+      return new ResponseError(ErrorCodes.InvalidParams, 'workspaceFolders must contain at least one folder', {
+        retry: false
+      });
+    }
     const decoded = decodeInitializationOptions(params.initializationOptions ?? undefined);
     if (Result.isFailure(decoded)) {
       return new ResponseError(
@@ -181,7 +188,7 @@ export class LwcServer {
       );
     }
     const initializationOptions = decoded.success;
-    this.workspaceFolders = params.workspaceFolders ?? [];
+    this.workspaceFolders = workspaceFolders;
     this.workspaceType = initializationOptions?.workspaceType ?? 'UNKNOWN';
     this.packageDirectoryUris = initializationOptions?.packageDirectoryUris;
 
@@ -193,7 +200,7 @@ export class LwcServer {
     // Normalize workspaceRoots at entry point to ensure all paths are consistent
     // Use uriToNormalizedPath to handle both file:// and memfs:// schemes correctly
     // This ensures all downstream code receives normalized paths
-    this.workspaceRoots = this.workspaceFolders.map(folder => this.fileSystemAccessor.uriToNormalizedPath(folder.uri));
+    this.workspaceRoots = Arr.map(workspaceFolders, folder => this.fileSystemAccessor.uriToNormalizedPath(folder.uri));
 
     // Set up document event handlers
     this.documents.onDidOpen(changeEvent => this.onDidOpen(changeEvent));

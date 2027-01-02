@@ -400,6 +400,25 @@ describe('lwcServerNode', () => {
       }
     };
 
+    it.each([
+      { name: 'absent', params: {} },
+      { name: 'null', params: { workspaceFolders: null } },
+      { name: 'empty', params: { workspaceFolders: [] } }
+    ])('rejects $name workspaceFolders', ({ params }) => {
+      const result = server.onInitialize({
+        processId: initializeParams.processId,
+        rootUri: initializeParams.rootUri,
+        capabilities: initializeParams.capabilities,
+        initializationOptions: initializeParams.initializationOptions,
+        ...params
+      });
+      expect(result).toMatchObject({
+        code: ErrorCodes.InvalidParams,
+        data: { retry: false }
+      });
+      expect(result).toHaveProperty('message', expect.stringContaining('workspaceFolders'));
+    });
+
     it.each([{ packageDirectoryUris: 'memfs:/project/force-app' }, { packageDirectoryUris: [42] }])(
       'rejects invalid package directory URIs: $packageDirectoryUris',
       ({ packageDirectoryUris }) => {
