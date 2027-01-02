@@ -30,6 +30,7 @@ import { noRuntimeVscodeImport } from './noRuntimeVscodeImport';
 import { noSchemaIsThrowGuard } from './noSchemaIsThrowGuard';
 import { noSchemaIsWrapper } from './noSchemaIsWrapper';
 import { noSelfBarrelImport } from './noSelfBarrelImport';
+import { noSingleUseLocalConst } from './noSingleUseLocalConst';
 import { noStandalonePipeableValue } from './noStandalonePipeableValue';
 import { noSuccessiveAnnotateCurrentSpan } from './noSuccessiveAnnotateCurrentSpan';
 import { notificationSlotMatchesPackageJson } from './notificationSlotMatchesPackageJson';
@@ -94,6 +95,7 @@ const plugin: TSESLint.FlatConfig.Plugin = {
     'no-raw-duration': noRawDuration,
     'no-schema-is-throw-guard': noSchemaIsThrowGuard,
     'no-schema-is-wrapper': noSchemaIsWrapper,
+    'no-single-use-local-const': noSingleUseLocalConst,
     'no-standalone-pipeable-value': noStandalonePipeableValue,
     'no-unused-i18n-messages': noUnusedI18nMessages,
     'prefer-effect-array-ensure': preferEffectArrayEnsure,

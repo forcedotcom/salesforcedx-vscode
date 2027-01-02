@@ -48,6 +48,38 @@ const reportableUse =
     );
   };
 
+/** Match exactly the declarations reported by the yield-specific rule. */
+export const findSingleUseYieldBinding = (sourceCode: TSESLint.SourceCode) => (node: TSESTree.VariableDeclaration) => {
+  if (node.kind !== 'const' || node.declarations.length !== 1) return;
+  const declarator = node.declarations[0];
+  const { id, init } = declarator;
+  if (
+    id.type !== AST_NODE_TYPES.Identifier ||
+    init?.type !== AST_NODE_TYPES.YieldExpression ||
+    !init.delegate ||
+    !init.argument
+  )
+    return;
+  const parent = node.parent;
+  const statements =
+    parent.type === AST_NODE_TYPES.BlockStatement
+      ? parent.body
+      : parent.type === AST_NODE_TYPES.SwitchCase
+        ? parent.consequent
+        : undefined;
+  if (!statements) return;
+  const next = statements[statements.indexOf(node) + 1];
+  if (!next) return;
+
+  const variable = sourceCode.getDeclaredVariables(declarator).find(v => v.name === id.name);
+  const references = variable?.references.filter(ref => !ref.init) ?? [];
+  if (references.length !== 1 || !references[0].isRead() || references[0].isWrite()) return;
+  const reference = references[0].identifier;
+  if (reference.type !== AST_NODE_TYPES.Identifier || !reportableUse(sourceCode)(next, reference)) return;
+
+  return { init, next, reference };
+};
+
 export const inlineSingleUseYieldBinding = RuleCreator.withoutDocs({
   meta: {
     type: 'suggestion',
@@ -62,35 +94,10 @@ export const inlineSingleUseYieldBinding = RuleCreator.withoutDocs({
   defaultOptions: [],
   create: context => ({
     VariableDeclaration: (node: TSESTree.VariableDeclaration): void => {
-      if (node.kind !== 'const' || node.declarations.length !== 1) return;
-      const declarator = node.declarations[0];
-      const { id, init } = declarator;
-      if (
-        id.type !== AST_NODE_TYPES.Identifier ||
-        init?.type !== AST_NODE_TYPES.YieldExpression ||
-        !init.delegate ||
-        !init.argument
-      )
-        return;
-      const parent = node.parent;
-      const statements =
-        parent.type === AST_NODE_TYPES.BlockStatement
-          ? parent.body
-          : parent.type === AST_NODE_TYPES.SwitchCase
-            ? parent.consequent
-            : undefined;
-      if (!statements) return;
-      const next = statements[statements.indexOf(node) + 1];
-      if (!next) return;
-
       const sourceCode = context.sourceCode;
-      const variable = sourceCode.getDeclaredVariables(declarator).find(v => v.name === id.name);
-      const references = variable?.references.filter(ref => !ref.init) ?? [];
-      if (references.length !== 1 || !references[0].isRead() || references[0].isWrite()) return;
-      const reference = references[0].identifier;
-      if (reference.type !== AST_NODE_TYPES.Identifier) return;
-      if (!reportableUse(sourceCode)(next, reference)) return;
-
+      const match = findSingleUseYieldBinding(sourceCode)(node);
+      if (!match) return;
+      const { init, next, reference } = match;
       const hasCommentOutsideInitializer = sourceCode
         .getAllComments()
         .some(
