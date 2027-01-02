@@ -6,7 +6,7 @@
  */
 /* eslint-disable @typescript-eslint/no-misused-promises */
 
-import { getErrorMessage, type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
+import { type LineBreakpointInfo } from '@salesforce/salesforcedx-utils';
 import { resolveOrg, type Session, Sessions } from '@salesforce/sf-core';
 import {
   DebugSession,
@@ -37,7 +37,6 @@ import * as Option from 'effect/Option';
 import { isError, isNull, isTagged } from 'effect/Predicate';
 import * as Redacted from 'effect/Redacted';
 import * as Result from 'effect/Result';
-import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as os from 'node:os';
 import { URI, Utils } from 'vscode-uri';
@@ -85,31 +84,26 @@ const TRACE_CATEGORY_STREAMINGAPI = 'streaming';
 
 const CONNECT_TYPE_ISV_DEBUGGER = 'ISV_DEBUGGER';
 
-class ApexDebuggerRequestError extends Schema.TaggedError<ApexDebuggerRequestError>()('ApexDebuggerRequestError', {
-  message: Schema.String,
-  cause: Schema.Unknown
-}) {}
-
 const withRequestPermit =
   (semaphore: Semaphore.Semaphore, requestKey: string) =>
-  <A>(operation: () => Promise<A>): Promise<A> =>
+  <A>(operation: () => Promise<A>) =>
     semaphore.takeScoped(1).pipe(
       Effect.timeoutOrElse({
         duration: Duration.millis(DEFAULT_LOCK_TIMEOUT_MS),
         // Keep the timeout message that debugger clients already receive.
         orElse: () => Effect.fail(new Cause.TimeoutError(`async-lock timed out in queue ${requestKey}`))
       }),
-      Effect.andThen(
-        Effect.tryPromise({
-          try: operation,
-          catch: cause => new ApexDebuggerRequestError({ message: getErrorMessage(cause), cause })
-        })
-      ),
-      Effect.scoped,
-      // Preserve the original rejection for the debugger's Promise callers.
-      Effect.mapError(error => (isTagged(error, 'ApexDebuggerRequestError') ? error.cause : error)),
-      Effect.runPromise
+      Effect.andThen(Effect.tryPromise(operation)),
+      Effect.scoped
     );
+
+const runDebuggerRequest = <A>(request: Effect.Effect<A, Cause.UnknownError | Cause.TimeoutError>): Promise<A> =>
+  Effect.runPromise(request).catch(error => {
+    if (Cause.isUnknownError(error)) {
+      throw error.cause;
+    }
+    throw error;
+  });
 
 type TraceCategory = 'all' | 'variables' | 'launch' | 'protocol' | 'breakpoints' | 'streaming';
 
@@ -842,21 +836,23 @@ export class ApexDebug extends LoggingDebugSession {
       const unverifiedBreakpoints: number[] = [];
       let verifiedBreakpoints: Set<number> = new Set();
       try {
-        verifiedBreakpoints = await withRequestPermit(
-          this.getLineBreakpointSemaphore(uri),
-          `breakpoint-${uri}`
-        )(async () => {
-          this.log(TRACE_CATEGORY_BREAKPOINTS, `setBreakPointsRequest: uri=${uri}`);
-          const sessionId = this.mySessionService.getSessionId();
-          return sessionId
-            ? this.myBreakpointService.reconcileLineBreakpoints(
-                this.toolingSession,
-                uri,
-                sessionId,
-                args.lines!.map(line => this.convertClientLineToDebugger(line))
-              )
-            : new Set<number>();
-        });
+        verifiedBreakpoints = await runDebuggerRequest(
+          withRequestPermit(
+            this.getLineBreakpointSemaphore(uri),
+            `breakpoint-${uri}`
+          )(async () => {
+            this.log(TRACE_CATEGORY_BREAKPOINTS, `setBreakPointsRequest: uri=${uri}`);
+            const sessionId = this.mySessionService.getSessionId();
+            return sessionId
+              ? this.myBreakpointService.reconcileLineBreakpoints(
+                  this.toolingSession,
+                  uri,
+                  sessionId,
+                  args.lines!.map(line => this.convertClientLineToDebugger(line))
+                )
+              : new Set<number>();
+          })
+        );
       } catch {}
       verifiedBreakpoints.forEach(verifiedBreakpoint => {
         const lineNumber = this.convertDebuggerLineToClient(verifiedBreakpoint);
@@ -976,16 +972,18 @@ export class ApexDebug extends LoggingDebugSession {
 
     const requestId = this.requestThreads.get(args.threadId)!;
     try {
-      const stateResponse = await withRequestPermit(
-        this.stackTraceSemaphore,
-        'stacktrace'
-      )(async () => {
-        this.log(
-          TRACE_CATEGORY_VARIABLES,
-          `stackTraceRequest: args threadId=${args.threadId} startFrame=${args.startFrame} levels=${args.levels}`
-        );
-        return executeRequest(this.requestConfig)(new StateCommand(requestId));
-      });
+      const stateResponse = await runDebuggerRequest(
+        withRequestPermit(
+          this.stackTraceSemaphore,
+          'stacktrace'
+        )(async () => {
+          this.log(
+            TRACE_CATEGORY_VARIABLES,
+            `stackTraceRequest: args threadId=${args.threadId} startFrame=${args.startFrame} levels=${args.levels}`
+          );
+          return executeRequest(this.requestConfig)(new StateCommand(requestId));
+        })
+      );
       const stateRespObj: DebuggerResponse = JSON.parse(stateResponse);
       const clientFrames: StackFrame[] = [];
       if (this.hasStackFrames(stateRespObj)) {
@@ -1043,21 +1041,23 @@ export class ApexDebug extends LoggingDebugSession {
         const requestArgs: SetExceptionBreakpointsArguments = args;
         if (requestArgs?.exceptionInfo) {
           try {
-            const reconciled = await withRequestPermit(
-              this.exceptionBreakpointSemaphore,
-              'exception-breakpoint'
-            )(async () => {
-              const sessionId = this.mySessionService.getSessionId();
-              if (!sessionId) {
-                return false;
-              }
-              await this.myBreakpointService.reconcileExceptionBreakpoints(
-                this.toolingSession,
-                sessionId,
-                requestArgs.exceptionInfo
-              );
-              return true;
-            });
+            const reconciled = await runDebuggerRequest(
+              withRequestPermit(
+                this.exceptionBreakpointSemaphore,
+                'exception-breakpoint'
+              )(async () => {
+                const sessionId = this.mySessionService.getSessionId();
+                if (!sessionId) {
+                  return false;
+                }
+                await this.myBreakpointService.reconcileExceptionBreakpoints(
+                  this.toolingSession,
+                  sessionId,
+                  requestArgs.exceptionInfo
+                );
+                return true;
+              })
+            );
             if (!reconciled) {
               response.success = false;
               break;
