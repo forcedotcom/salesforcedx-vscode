@@ -70,17 +70,6 @@ const inputAccessToken = async (): Promise<string | undefined> =>
 const validateUrl = (url: string): string | undefined =>
   Option.isSome(decodeSafeInstanceUrl(url)) ? undefined : nls.localize('auth_invalid_url');
 
-const normalizeUrl = (value: string): string | undefined => {
-  if (isNotUndefined(validateUrl(value))) return undefined;
-
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 const buildOrgTypes = (projectUrl: string | undefined): Record<string, vscode.QuickPickItem> => {
   const orgTypes = Rec.map(
     {
@@ -179,7 +168,10 @@ const getProjectLoginUrl = Effect.fn('AuthParamsGatherer.getProjectLoginUrl')(fu
   const projectUrl = projectJson.get('sfdcLoginUrl');
   if (isUndefined(projectUrl)) return undefined;
 
-  const normalizedUrl = normalizeUrl(projectUrl);
+  const normalizedUrl = decodeSafeInstanceUrl(projectUrl).pipe(
+    Option.map(url => url.href),
+    Option.getOrUndefined
+  );
   if (isUndefined(normalizedUrl)) {
     yield* Effect.sync(() => {
       void vscode.window.showWarningMessage(nls.localize('auth_invalid_project_url', projectUrl));
