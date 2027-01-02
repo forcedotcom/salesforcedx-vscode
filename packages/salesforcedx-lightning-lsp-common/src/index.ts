@@ -74,7 +74,7 @@ export const LwcInitializationOptions = Schema.Struct({
   workspaceType: WorkspaceType,
   /** URI of the extension's bundled SFDX typings directory. */
   sfdxTypingsDir: Schema.optional(Schema.String),
-  /** Serialized package directory URIs. Omitted when project data is unavailable. */
+  /** Package directory URI strings. Omitted when project data is unavailable. */
   packageDirectoryUris: Schema.String.pipe(Schema.Array, Schema.optional)
 });
 export type LwcInitializationOptions = typeof LwcInitializationOptions.Type;
