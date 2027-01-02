@@ -12,15 +12,13 @@ import {
   TransportKind
 } from 'vscode-languageclient/node';
 import { ApplyWorkspaceEditRequest } from 'vscode-languageserver-protocol';
-import type { URI } from 'vscode-uri';
 import { handleApplyEditWithFs, type WriteFile } from './applyEditHandler';
 import { buildDocumentSelector, getBaseClientOptions, type LwcInitializationOptions } from './clientOptions';
 
 export const createLanguageClient = (
   serverPath: string,
   initializationOptions: LwcInitializationOptions,
-  writeFile: WriteFile,
-  packageDirectoryUris?: URI[]
+  writeFile: WriteFile
 ): LanguageClient => {
   // Setup the language server
   const debugOptions = { execArgv: ['--nolazy', '--inspect=6030'] };
@@ -36,7 +34,7 @@ export const createLanguageClient = (
   };
 
   const clientOptions: LanguageClientOptions = {
-    ...getBaseClientOptions(initializationOptions, packageDirectoryUris),
+    ...getBaseClientOptions(initializationOptions),
     documentSelector: buildDocumentSelector(['file'])
   };
 

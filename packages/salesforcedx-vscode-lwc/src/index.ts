@@ -35,6 +35,7 @@ import { renameLwcCommand } from './commands/renameLwc';
 import { log } from './constants';
 import { detectWorkspaceType } from './detectWorkspaceTypeVscode';
 import { createLanguageClient } from './languageClient';
+import { registerWatchedFiles } from './languageClient/watchedFiles';
 import LwcLspStatusBarItem from './lwcLspStatusBarItem';
 import { nls } from './messages';
 import { activateMetaSupport } from './metasupport/metaSupport';
@@ -51,28 +52,24 @@ let languageClient: BaseLanguageClient | undefined;
 let extensionUri: URI;
 let initializationOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: string };
 
-/**
- * Wraps createLanguageClient as an Effect to avoid duplicated try-catch blocks.
- * Returns Either the language client or a LwcLanguageServerError.
- */
-const createLanguageClientEffect = (
+/** Creates the platform client and registers shared watched-file forwarding before it starts. */
+const createLanguageClientEffect = Effect.fnUntraced(function* (
   extUri: URI,
   initOptions: { workspaceType: WorkspaceType; sfdxTypingsDir: string },
-  fsService: SalesforceVSCodeServicesApiV2['v2']['services']['FsService']['Service'],
+  services: SalesforceVSCodeServicesApiV2['v2']['services'],
   packageDirectoryUris?: URI[]
-) =>
-  Effect.tryPromise({
-    try: () => {
-      const runPromise = getRuntime().runPromise;
-      return createLanguageClient(
-        extUri,
-        initOptions,
-        (uri, content) => runPromise(fsService.safeWriteFile(uri, content)),
-        packageDirectoryUris
-      );
-    },
+) {
+  const fsService = yield* services.FsService;
+  const client = yield* Effect.tryPromise({
+    try: () =>
+      createLanguageClient(extUri, initOptions, (uri, content) =>
+        getRuntime().runPromise(fsService.safeWriteFile(uri, content))
+      ),
     catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
   });
+  registerWatchedFiles(client, packageDirectoryUris);
+  return client;
+});
 
 export const activate = async (extensionContext: ExtensionContext) => {
   // Initialize services layer first so ChannelService and other services are available throughout activation.
@@ -130,7 +127,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
     'typings'
   ).toString();
 
-  // Get package directories from sfdx-project.json to scope file watchers (performance optimization)
+  // Scope forwarded file events to the package directories in sfdx-project.json.
   const packageDirectoryUris = yield* api.v2.services.ProjectService.use(service => service.getSfProject()).pipe(
     Effect.flatMap(project =>
       Effect.forEach(project.getPackageDirectories(), dir =>
@@ -147,7 +144,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
   const client = yield* createLanguageClientEffect(
     extensionUri,
     initializationOptions,
-    fsService,
+    api.v2.services,
     packageDirectoryUris
   ).pipe(
     Effect.tapError(error =>
@@ -221,7 +218,7 @@ export const activateEffect = Effect.fn('activation:salesforcedx-vscode-lwc')(fu
 
 /**
  * Watches sfdx-project.json for changes and restarts the LWC language client to pick up
- * new or modified packageDirectories. This ensures file watchers remain scoped to the
+ * new or modified packageDirectories. This ensures forwarded file events remain scoped to the
  * current package directories even when they change mid-session.
  */
 const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(function* () {
@@ -257,7 +254,7 @@ const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(funct
         const newClient = yield* createLanguageClientEffect(
           extensionUri,
           initializationOptions,
-          fsService,
+          api.v2.services,
           packageDirectoryUris
         );
 
@@ -267,10 +264,15 @@ const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(funct
         yield* Effect.tryPromise({
           try: () => newClient.start(),
           catch: e => new LwcLanguageServerError({ message: getMessageFromError(e) })
-        });
-
-        // Update the module-level reference
-        languageClient = newClient;
+        }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              languageClient = newClient;
+            })
+          ),
+          // Deactivation closes the restart fiber's scope before disposing the current client.
+          Effect.uninterruptible
+        );
 
         yield* channelSvc.appendToChannel(nls.localize('lwc_language_server_restarted'));
       }).pipe(
@@ -284,9 +286,15 @@ const watchSfProjectForLwcClient = Effect.fn('watchSfProjectForLwcClient')(funct
 
 export const deactivate = async (): Promise<void> => {
   log('Lightning Web Components Extension Deactivated');
-  Effect.runSync(closeExtensionScope());
-  await getRuntime().runPromise(Effect.void.pipe(Effect.withSpan('extensionDeactivated')));
-  await getRuntime().dispose();
+  try {
+    await Effect.runPromise(closeExtensionScope());
+    const client = languageClient;
+    languageClient = undefined;
+    await client?.dispose();
+    await getRuntime().runPromise(Effect.void.pipe(Effect.withSpan('extensionDeactivated')));
+  } finally {
+    await getRuntime().dispose();
+  }
 };
 
 const getActivationMode = Effect.fn('lwc:getActivationMode')(function* () {

@@ -961,7 +961,7 @@ describe('lwcServerNode', () => {
           const didChangeWatchedFilesParams: DidChangeWatchedFilesParams = {
             changes: [
               {
-                uri: watchedFilePath,
+                uri: URI.file(watchedFilePath).toString(),
                 type: FileChangeType.Created
               }
             ]
@@ -1025,7 +1025,7 @@ describe('lwcServerNode', () => {
           const didChangeWatchedFilesParams: DidChangeWatchedFilesParams = {
             changes: [
               {
-                uri: watchedFilePath,
+                uri: URI.file(watchedFilePath).toString(),
                 type: FileChangeType.Deleted
               }
             ]
@@ -1065,7 +1065,7 @@ describe('lwcServerNode', () => {
           const didChangeWatchedFilesParams: DidChangeWatchedFilesParams = {
             changes: [
               {
-                uri: watchedFilePath,
+                uri: URI.file(watchedFilePath).toString(),
                 type: FileChangeType.Changed
               }
             ]
@@ -1091,7 +1091,7 @@ describe('lwcServerNode', () => {
           const didChangeWatchedFilesParams: DidChangeWatchedFilesParams = {
             changes: [
               {
-                uri: watchedFilePath,
+                uri: URI.file(watchedFilePath).toString(),
                 type: FileChangeType.Created
               }
             ]
@@ -1126,7 +1126,7 @@ describe('lwcServerNode', () => {
             const didChangeWatchedFilesParams: DidChangeWatchedFilesParams = {
               changes: [
                 {
-                  uri: nonJsOrTsFilePath,
+                  uri: URI.file(nonJsOrTsFilePath).toString(),
                   type: type as FileChangeType
                 }
               ]

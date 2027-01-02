@@ -6,7 +6,6 @@
  */
 import {
   Logger,
-  toResolvedPath,
   getBasename,
   LspFileSystemAccessor,
   type NormalizedPath,
@@ -21,7 +20,7 @@ import { identity, pipe } from 'effect/Function';
 import * as Iterable from 'effect/Iterable';
 import * as Match from 'effect/Match';
 import * as Option from 'effect/Option';
-import { isError, isNotUndefined } from 'effect/Predicate';
+import { isError } from 'effect/Predicate';
 import * as Result from 'effect/Result';
 import { basename, dirname, parse } from 'node:path';
 import {
@@ -50,8 +49,7 @@ import {
   FileChangeType,
   type Position,
   type Range,
-  TextDocumentSyncKind,
-  type FileEvent
+  TextDocumentSyncKind
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI, Utils } from 'vscode-uri';
@@ -103,15 +101,15 @@ export const findDynamicContent = (text: string, offset: number): string | null 
     match => match?.groups?.property ?? null
   );
 
-const isLWCWatchedDirectory = (context: LWCWorkspaceContext, uri: string) =>
-  Effect.tryPromise(() => context.isFileInsideModulesRoots(toResolvedPath(uri)));
+const isLWCWatchedDirectory = (context: LWCWorkspaceContext, filePath: NormalizedPath) =>
+  Effect.tryPromise(() => context.isFileInsideModulesRoots(filePath));
 
-const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, changes: FileEvent[]) =>
-  Effect.findFirst(changes, event =>
-    isLWCWatchedDirectory(context, event.uri).pipe(
+const containsDeletedLwcWatchedDirectory = (context: LWCWorkspaceContext, deletedPaths: readonly NormalizedPath[]) =>
+  Effect.findFirst(deletedPaths, filePath =>
+    isLWCWatchedDirectory(context, filePath).pipe(
       Effect.map(insideLwcWatchedDirectory => {
-        if (event.type !== FileChangeType.Deleted || !insideLwcWatchedDirectory) return false;
-        const { dir, name, ext } = parse(event.uri);
+        if (!insideLwcWatchedDirectory) return false;
+        const { dir, name, ext } = parse(filePath);
         const folder = basename(dir);
         const parentFolder = basename(dirname(dir));
         // LWC component OR folder deletion, subdirectory of lwc or lwc directory itself
@@ -444,28 +442,30 @@ export class LwcServer {
         this.context.updateNamespaceRootTypeCache();
       }
 
-      const lwcRootCreated = changes.some(
-        event => event.type === FileChangeType.Created && toResolvedPath(event.uri).endsWith('lwc')
-      );
-      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, changes);
+      // Match the path format used by namespace discovery, including relative paths in web workspaces.
+      const createdPaths = changes
+        .filter(event => event.type === FileChangeType.Created)
+        .map(event => this.fileSystemAccessor.uriToNormalizedPath(event.uri));
+      const deletedPaths = changes
+        .filter(event => event.type === FileChangeType.Deleted)
+        .map(event => this.fileSystemAccessor.uriToNormalizedPath(event.uri));
+      const lwcRootCreated = createdPaths.some(path => basename(path) === 'lwc');
+      const lwcDeleted = yield* containsDeletedLwcWatchedDirectory(this.context, deletedPaths);
 
       const newBundleJsPaths =
         lwcRootCreated || lwcDeleted
           ? []
-          : yield* Effect.forEach(changes, event =>
-              isLWCWatchedDirectory(this.context, event.uri).pipe(
+          : yield* Effect.filter(createdPaths, filePath =>
+              isLWCWatchedDirectory(this.context, filePath).pipe(
                 Effect.map(insideLwcWatchedDirectory => {
-                  if (event.type !== FileChangeType.Created || !insideLwcWatchedDirectory) return undefined;
-                  const filePath = toResolvedPath(event.uri);
+                  if (!insideLwcWatchedDirectory) return false;
                   const { dir, name: fileName, ext } = parse(filePath);
                   const folderName = basename(dir);
                   const parentFolder = basename(dirname(dir));
-                  return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc'
-                    ? filePath
-                    : undefined;
+                  return /.*(.ts|.js)$/.test(ext) && folderName === fileName && parentFolder === 'lwc';
                 })
               )
-            ).pipe(Effect.map(paths => paths.filter(isNotUndefined)));
+            );
 
       const shouldRefreshComponentIndex = lwcRootCreated || lwcDeleted || newBundleJsPaths.length > 0;
 
