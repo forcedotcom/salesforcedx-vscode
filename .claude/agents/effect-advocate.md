@@ -22,6 +22,8 @@ Effect-TS advocate. Read plans/diffs, produce punch list of places where Effect 
 
 ## Triggers
 
+- **New `catchTag`, `catchTags`, or `mapError`** → ask what breaks or gets worse if it is removed. Apply [When to Catch](../skills/effect-best-practices/SKILL.md#when-to-catch-and-when-not-to).
+
 Per finding: file:line, smell, Effect replacement, citation. Severity: `must` (anti-pattern from SKILL.md), `should` (clear win), `consider` (judgment).
 
 - **Types crossing a boundary/serialized** (RPC, JSON, settings, message-passing, persisted) → `Schema.Struct` / `Schema.TaggedError`. In-memory-only `type` fine.

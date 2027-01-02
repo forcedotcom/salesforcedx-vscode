@@ -158,6 +158,8 @@ yield *
 
 ### When to Catch (and When Not To)
 
+**Propagate errors by default.** Translate only for recovery, a more actionable message, or a compatibility requirement backed by [consumer evidence](../external-consumers/SKILL.md#keeping-current). If the wrapper repeats the message or drops useful fields without a concrete benefit, keep the original error.
+
 **Most errors surface to the user** (message/toast at runtime). Only catch when:
 
 - **Genuinely ignore** – accept failure and continue (e.g. optional pre-create)
