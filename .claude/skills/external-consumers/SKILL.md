@@ -105,6 +105,8 @@ No current in-repo `.exports` consumers of `SalesforceVSCodeCoreApi`.
 
 ## Keeping current
 
+For [error translation](../effect-best-practices/SKILL.md#when-to-catch-and-when-not-to), check for callers that branch on the tag or inspect specific fields. Forwarding the error alone shows no dependency on its tag. No search hits do not prove there are no consumers.
+
 Last full inventory audit: 2026-09-29; `debug-log-analyzer` added 2026-11-13. Before asserting "nobody uses X":
 1. Grep monorepo for `\.exports\.MEMBER`
 2. Search `org:forcedotcom` and `org:salesforcecli` via `gh api`
