@@ -13,7 +13,6 @@ import {
   type ApexClassId
 } from '@salesforce/effect-schemas/ids';
 import * as Array from 'effect/Array';
-import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as HashSet from 'effect/HashSet';
 import * as Match from 'effect/Match';
@@ -67,23 +66,6 @@ export const getTestsInSuite = Effect.fn('Apex.getTestsInSuite')(function* (
   });
 });
 
-type SuiteWriteError = Effect.Error<ReturnType<typeof createRecord>>;
-
-export class ApexTestSuiteWrites extends Context.Service<
-  ApexTestSuiteWrites,
-  {
-    readonly createSuite: (
-      connection: Connection,
-      suiteName: string
-    ) => Effect.Effect<ApexTestSuiteIdType, SuiteWriteError>;
-    readonly createMembership: (
-      connection: Connection,
-      suiteId: ApexTestSuiteIdType,
-      classId: ApexClassId
-    ) => Effect.Effect<void, SuiteWriteError>;
-  }
->()('@salesforce/apex-node/ApexTestSuiteWrites') {}
-
 const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(function* (
   connection: Connection,
   suiteId: ApexTestSuiteIdType,
@@ -98,12 +80,26 @@ const updateSuiteMembership = Effect.fn('Apex.buildSuite.updateMembership')(func
     return;
   }
   yield* Effect.annotateCurrentSpan({ ...annotations, membership: 'creating' });
-  yield* ApexTestSuiteWrites.use(writes => writes.createMembership(connection, suiteId, classId));
+  yield* createRecord({
+    connection,
+    operation: 'buildSuite',
+    type: 'TestSuiteMembership',
+    idSchema: SalesforceId,
+    fields: {
+      ApexClassId: classId,
+      ApexTestSuiteId: suiteId
+    }
+  });
   yield* Effect.annotateCurrentSpan({ membership: 'added' });
 });
 
-/** Creates or extends a suite using the ApexTestSuiteWrites service. */
-export const buildSuiteWith = Effect.fn('Apex.buildSuite')(function* (
+/**
+ * Creates or extends a suite, leaving existing membership intact.
+ *
+ * @deprecated For VS Code consumers only; standalone Apex Node callers can continue using this API. VS Code consumers
+ * should use `ApexTestService.buildSuite` from `@salesforce/vscode-services/v2`.
+ */
+export const buildSuite = Effect.fn('Apex.buildSuite')(function* (
   connection: Connection,
   suiteName: string,
   testClasses: readonly string[]
@@ -111,7 +107,14 @@ export const buildSuiteWith = Effect.fn('Apex.buildSuite')(function* (
   const suiteId = yield* retrieveSuiteId(connection, suiteName).pipe(
     Effect.flatMap(
       Option.match({
-        onNone: () => ApexTestSuiteWrites.use(writes => writes.createSuite(connection, suiteName)),
+        onNone: () =>
+          createRecord({
+            connection,
+            operation: 'buildSuite',
+            type: 'ApexTestSuite',
+            idSchema: ApexTestSuiteId,
+            fields: { TestSuiteName: suiteName }
+          }).pipe(Effect.map(record => record.id)),
         onSome: Effect.succeed
       })
     )
@@ -132,31 +135,6 @@ export const buildSuiteWith = Effect.fn('Apex.buildSuite')(function* (
     { discard: true }
   );
 });
-
-const toolingSuiteWrites = ApexTestSuiteWrites.of({
-  createSuite: (connection, suiteName) =>
-    createRecord({
-      connection,
-      operation: 'buildSuite',
-      type: 'ApexTestSuite',
-      idSchema: ApexTestSuiteId,
-      fields: { TestSuiteName: suiteName }
-    }).pipe(Effect.map(record => record.id)),
-  createMembership: (connection, suiteId, classId) =>
-    createRecord({
-      connection,
-      operation: 'buildSuite',
-      type: 'TestSuiteMembership',
-      idSchema: SalesforceId,
-      fields: { ApexClassId: classId, ApexTestSuiteId: suiteId }
-    }).pipe(Effect.asVoid)
-});
-
-/** Creates or extends a suite, leaving existing membership intact. */
-export const buildSuite = (connection: Connection, suiteName: string, testClasses: readonly string[]) =>
-  buildSuiteWith(connection, suiteName, testClasses).pipe(
-    Effect.provideService(ApexTestSuiteWrites, toolingSuiteWrites)
-  );
 
 /** Resolves unpackaged names and namespace-qualified class names for suite membership. */
 export const getApexClassIds = Effect.fn('Apex.getApexClassIds')(function* (

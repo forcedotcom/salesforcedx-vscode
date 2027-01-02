@@ -8,16 +8,13 @@ import {
   readAsyncTestResults,
   buildAsyncPayload,
   buildSyncPayload,
-  buildSuiteWith,
   ApexOperationError,
   ApexResponseDecodeError,
-  ApexTestSuiteId,
-  ApexTestSuiteWrites,
   ApexToolingMutationError,
   AsyncTestOptionsSchema,
-  causeMessage,
   formatHumanReport,
   FileOutput,
+  getApexClassIds,
   getTestsInSuite,
   retrieveAllSuites,
   retrieveSuiteId,
@@ -27,6 +24,8 @@ import {
   writeResultFiles
 } from '@salesforce/apex-node/effect';
 import { NodeFileOutputLayer } from '@salesforce/apex-node/effect/node';
+import type { Connection } from '@salesforce/core';
+import { ApexTestSuiteId, type ApexClassId } from '@salesforce/effect-schemas/ids';
 import {
   ApexTestService,
   ConnectionService,
@@ -34,8 +33,10 @@ import {
   RecordService,
   TargetOrgRef
 } from '@salesforce/vscode-services/v2';
+import * as Arr from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
+import * as HashSet from 'effect/HashSet';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import { isTagged } from 'effect/Predicate';
@@ -52,42 +53,82 @@ const invalidMutationResponse = (cause: Schema.SchemaError) =>
     cause: cause.message
   });
 
-const RecordSuiteWritesLayer = Layer.effect(
-  ApexTestSuiteWrites,
-  Effect.gen(function* () {
-    const recordService = yield* RecordService;
-    const createSuiteRecord = (options: Omit<Parameters<typeof recordService.create>[0], 'tooling'>) =>
-      recordService.create({ ...options, tooling: true }).pipe(
-        Effect.map(record => record.id),
-        Effect.catchTags({
-          RecordRequestError: ({ message }) =>
-            Effect.fail(new ApexOperationError({ operation: 'buildSuite', message, cause: message })),
-          RecordRejectedError: ({ errors }) =>
-            Effect.fail(
-              new ApexToolingMutationError({
-                operation: 'buildSuite',
-                message: `Tooling buildSuite returned errors: ${errors.map(causeMessage).join('; ')}`
-              })
-            ),
-          SchemaError: error => error.pipe(invalidMutationResponse, Effect.fail)
-        })
-      );
-    return ApexTestSuiteWrites.of({
-      createSuite: (connection, suiteName) =>
-        createSuiteRecord({ connection, sObject: 'ApexTestSuite', fields: { TestSuiteName: suiteName } }).pipe(
-          Effect.flatMap(id =>
-            Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(Effect.mapError(invalidMutationResponse))
-          )
-        ),
-      createMembership: (connection, suiteId, classId) =>
-        createSuiteRecord({
-          connection,
-          sObject: 'TestSuiteMembership',
-          fields: { ApexClassId: classId, ApexTestSuiteId: suiteId }
-        }).pipe(Effect.asVoid)
+const buildSuiteWithRecordService = (recordService: RecordService['Service']) => {
+  const createSuiteRecord = (options: Omit<Parameters<typeof recordService.create>[0], 'tooling'>) =>
+    recordService.create({ ...options, tooling: true }).pipe(
+      Effect.catchTags({
+        RecordRequestError: ({ message }) =>
+          Effect.fail(new ApexOperationError({ operation: 'buildSuite', message, cause: message })),
+        RecordRejectedError: ({ message }) =>
+          Effect.fail(
+            new ApexToolingMutationError({
+              operation: 'buildSuite',
+              message: `Tooling buildSuite returned errors: ${message}`
+            })
+          ),
+        SchemaError: error => error.pipe(invalidMutationResponse, Effect.fail)
+      })
+    );
+
+  const createSuite = (connection: Connection, suiteName: string) =>
+    createSuiteRecord({ connection, sObject: 'ApexTestSuite', fields: { TestSuiteName: suiteName } }).pipe(
+      Effect.flatMap(({ id }) =>
+        Schema.decodeUnknownEffect(ApexTestSuiteId)(id).pipe(Effect.mapError(invalidMutationResponse))
+      )
+    );
+
+  const updateSuiteMembership = Effect.fn('ApexTestService.buildSuite.updateMembership')(function* (
+    connection: Connection,
+    suiteId: Parameters<typeof getTestsInSuite>[1],
+    suiteName: string,
+    classId: ApexClassId,
+    className: string,
+    alreadyPresent: boolean
+  ) {
+    const annotations = { suiteId, suiteName, classId, className };
+    if (alreadyPresent) {
+      yield* Effect.annotateCurrentSpan({ ...annotations, membership: 'alreadyPresent' });
+      return;
+    }
+    yield* Effect.annotateCurrentSpan({ ...annotations, membership: 'creating' });
+    yield* createSuiteRecord({
+      connection,
+      sObject: 'TestSuiteMembership',
+      fields: { ApexClassId: classId, ApexTestSuiteId: suiteId }
     });
-  })
-);
+    yield* Effect.annotateCurrentSpan({ membership: 'added' });
+  });
+
+  return Effect.fn('ApexTestService.buildSuite')(function* (
+    connection: Connection,
+    suiteName: string,
+    testClasses: readonly string[]
+  ) {
+    const suiteId = yield* retrieveSuiteId(connection, suiteName).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => createSuite(connection, suiteName),
+          onSome: Effect.succeed
+        })
+      )
+    );
+    const [members, classes] = yield* Effect.all(
+      [getTestsInSuite(connection, suiteId), getApexClassIds(connection, testClasses)],
+      { concurrency: 'unbounded' }
+    );
+    const memberClassIds = HashSet.fromIterable(members.map(member => member.ApexClassId));
+    const resolvedClasses = Arr.dedupeWith(
+      classes.map((classId, index) => ({ classId, className: testClasses[index] })),
+      (left, right) => left.classId === right.classId
+    );
+    yield* Effect.forEach(
+      resolvedClasses,
+      ({ classId, className }) =>
+        updateSuiteMembership(connection, suiteId, suiteName, classId, className, HashSet.has(memberClassIds, classId)),
+      { discard: true }
+    );
+  });
+};
 
 export const ApexTestServiceLayer = Layer.effect(
   ApexTestService,
@@ -95,10 +136,11 @@ export const ApexTestServiceLayer = Layer.effect(
     const connectionService = yield* ConnectionService;
     const fsService = yield* FsService;
     const fileOutput = yield* FileOutput;
-    const suiteWrites = yield* ApexTestSuiteWrites;
+    const recordService = yield* RecordService;
     const orgRef = yield* TargetOrgRef;
     const host = yield* ConnectionHost;
     const preventOrgChanges = makePreventOrgChangesWithConnection(host.messages.orgChanged);
+    const buildSuite = buildSuiteWithRecordService(recordService);
     return {
       readTestResult: Effect.fn('ApexTestService.readTestResult')((uri: URI) =>
         fsService
@@ -146,10 +188,9 @@ export const ApexTestServiceLayer = Layer.effect(
         )
       ),
       buildSuite: Effect.fn('ApexTestService.buildSuite')((suiteName: string, classes: readonly string[]) =>
-        preventOrgChanges(connection => buildSuiteWith(connection, suiteName, classes)).pipe(
+        preventOrgChanges(connection => buildSuite(connection, suiteName, classes)).pipe(
           Effect.provideService(ConnectionService, connectionService),
           Effect.provideService(TargetOrgRef, orgRef),
-          Effect.provideService(ApexTestSuiteWrites, suiteWrites),
           // Keep the existing public error union while surfacing the org-change message.
           Effect.catchTag('InactiveOrgOperationError', ({ message }) =>
             Effect.fail(new ApexOperationError({ operation: 'buildSuite', message }))
@@ -190,4 +231,4 @@ export const ApexTestServiceLayer = Layer.effect(
       })
     };
   })
-).pipe(Layer.provide(Layer.mergeAll(NodeFileOutputLayer, RecordSuiteWritesLayer)));
+).pipe(Layer.provide(NodeFileOutputLayer));

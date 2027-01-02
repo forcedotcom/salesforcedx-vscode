@@ -235,7 +235,10 @@ describe('ApexTestService', () => {
         .mockResolvedValueOnce(path === suitePath ? page([]) : builtSuite)
         .mockResolvedValueOnce(page([]))
         .mockResolvedValue(page([{ Id: classId }]));
-      requestPost.mockResolvedValue({ success: false, errors: ['Create rejected'] });
+      requestPost.mockResolvedValue({
+        success: false,
+        errors: [{ statusCode: 'FIELD_CUSTOM_VALIDATION_EXCEPTION', message: 'Create rejected', fields: [] }]
+      });
 
       expect(await Effect.runPromise(service.buildSuite(suiteName, ['ExampleTest']).pipe(Effect.flip))).toMatchObject({
         _tag: 'ApexToolingMutationError',

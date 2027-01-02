@@ -19,6 +19,7 @@ type Connected<F> = F extends (connection: never, ...args: infer A) => Effect.Ef
 type Run = Effect.Success<ReturnType<typeof Apex.runTestAsynchronous>>;
 type Snapshot = Effect.Success<ReturnType<typeof Apex.readAsyncTestResults>>;
 type RunEvent = Stream.Success<Run['stream']>;
+type SuiteBuildError = Apex.ApexOperationError | Apex.ApexResponseDecodeError | Apex.ApexToolingMutationError;
 
 export class ApexTestService extends Context.Service<
   ApexTestService,
@@ -38,7 +39,10 @@ export class ApexTestService extends Context.Service<
       Effect.Success<ReturnType<typeof Apex.getTestsInSuite>>,
       Effect.Error<ReturnType<typeof Apex.getTestsInSuite>> | ConnectionError
     >;
-    readonly buildSuite: Connected<typeof Apex.buildSuite>;
+    readonly buildSuite: (
+      suiteName: string,
+      classes: readonly string[]
+    ) => Effect.Effect<void, SuiteBuildError | ConnectionError>;
     readonly runTestAsynchronous: (
       options: Apex.AsyncTestOptions,
       codeCoverage?: boolean
