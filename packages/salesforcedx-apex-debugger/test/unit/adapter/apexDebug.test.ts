@@ -839,7 +839,7 @@ describe('Interactive debugger adapter - unit', () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(new Set<number>([1]));
+        .mockReturnValue(Effect.succeed(new Set([1])));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -898,8 +898,12 @@ describe('Interactive debugger adapter - unit', () => {
         const firstId = SalesforceId.make('07b000000000001');
         const secondId = SalesforceId.make('07b000000000002');
         const firstCreate = Promise.withResolvers<typeof firstId>();
-        const deleteBreakpoint = vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(firstId);
-        breakpointCreateSpy.mockReturnValueOnce(firstCreate.promise).mockResolvedValueOnce(secondId);
+        const deleteBreakpoint = vi
+          .spyOn(toolingBreakpoints, 'deleteBreakpoint')
+          .mockReturnValue(Effect.succeed(firstId));
+        breakpointCreateSpy
+          .mockReturnValueOnce(Effect.promise(() => firstCreate.promise))
+          .mockReturnValueOnce(Effect.succeed(secondId));
         adapter
           .getBreakpointService()
           .setValidLines(new Map([['file:///foo.cls', [{ typeref: 'foo', lines: [1, 2] }]]]), new Map());
@@ -925,8 +929,8 @@ describe('Interactive debugger adapter - unit', () => {
       it('processes a different file while the first file is still updating', async () => {
         const firstResult = Promise.withResolvers<Set<number>>();
         vi.spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-          .mockReturnValueOnce(firstResult.promise)
-          .mockResolvedValueOnce(new Set([2]));
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValueOnce(Effect.succeed(new Set([2])));
 
         const first = setBreakpoint('/foo.cls', 1);
         const second = setBreakpoint('/bar.cls', 2);
@@ -942,8 +946,8 @@ describe('Interactive debugger adapter - unit', () => {
         const firstResult = Promise.withResolvers<Set<number>>();
         const reconcile = vi
           .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-          .mockReturnValueOnce(firstResult.promise)
-          .mockResolvedValue(new Set([3]));
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValue(Effect.succeed(new Set([3])));
 
         const first = setBreakpoint('/foo.cls', 1);
         const waiter = setBreakpoint('/foo.cls', 2);
@@ -967,8 +971,8 @@ describe('Interactive debugger adapter - unit', () => {
         const firstResult = Promise.withResolvers<Set<number>>();
         const reconcile = vi
           .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-          .mockReturnValueOnce(firstResult.promise)
-          .mockResolvedValueOnce(new Set([2]));
+          .mockReturnValueOnce(Effect.promise(() => firstResult.promise))
+          .mockReturnValueOnce(Effect.succeed(new Set([2])));
 
         const first = setBreakpoint('/foo.cls', 1);
         const second = setBreakpoint('/foo.cls', 2);
@@ -988,7 +992,7 @@ describe('Interactive debugger adapter - unit', () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(bpLines as any);
+        .mockReturnValue(Effect.succeed(new Set(bpLines)));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -1012,7 +1016,7 @@ describe('Interactive debugger adapter - unit', () => {
       const bpLines = [1, 2];
       breakpointReconcileSpy = vi
         .spyOn(BreakpointService.prototype, 'reconcileLineBreakpoints')
-        .mockResolvedValue(bpLines as any);
+        .mockReturnValue(Effect.succeed(new Set(bpLines)));
 
       await adapter.setBreakPointsReq({} as DebugProtocol.SetBreakpointsResponse, {
         source: {
@@ -1252,7 +1256,7 @@ describe('Interactive debugger adapter - unit', () => {
       beforeEach(() => {
         reconcileExceptionBreakpointSpy = vi
           .spyOn(BreakpointService.prototype, 'reconcileExceptionBreakpoints')
-          .mockResolvedValue(undefined as any);
+          .mockReturnValue(Effect.void);
         vi.spyOn(SessionService.prototype, 'getSessionId').mockReturnValue(sessionId);
       });
 

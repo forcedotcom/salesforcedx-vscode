@@ -836,18 +836,18 @@ export class ApexDebug extends LoggingDebugSession {
       const unverifiedBreakpoints: number[] = [];
       let verifiedBreakpoints: Set<number> = new Set();
       try {
-        verifiedBreakpoints = await Effect.tryPromise(async () => {
+        verifiedBreakpoints = await Effect.gen({ self: this }, function* () {
           this.log(TRACE_CATEGORY_BREAKPOINTS, `setBreakPointsRequest: uri=${uri}`);
           const sessionId = this.mySessionService.getSessionId();
           return sessionId
-            ? this.myBreakpointService.reconcileLineBreakpoints(
+            ? yield* this.myBreakpointService.reconcileLineBreakpoints(
                 this.toolingSession,
                 uri,
                 sessionId,
                 args.lines!.map(line => this.convertClientLineToDebugger(line))
               )
             : new Set<number>();
-        }).pipe(withRequestPermit(this.getLineBreakpointSemaphore(uri), `breakpoint-${uri}`), runDebuggerRequest);
+        }).pipe(withRequestPermit(this.getLineBreakpointSemaphore(uri), `breakpoint-${uri}`), Effect.runPromise);
       } catch {}
       verifiedBreakpoints.forEach(verifiedBreakpoint => {
         const lineNumber = this.convertDebuggerLineToClient(verifiedBreakpoint);
@@ -1031,18 +1031,18 @@ export class ApexDebug extends LoggingDebugSession {
         const requestArgs: SetExceptionBreakpointsArguments = args;
         if (requestArgs?.exceptionInfo) {
           try {
-            const reconciled = await Effect.tryPromise(async () => {
+            const reconciled = await Effect.gen({ self: this }, function* () {
               const sessionId = this.mySessionService.getSessionId();
               if (!sessionId) {
                 return false;
               }
-              await this.myBreakpointService.reconcileExceptionBreakpoints(
+              yield* this.myBreakpointService.reconcileExceptionBreakpoints(
                 this.toolingSession,
                 sessionId,
                 requestArgs.exceptionInfo
               );
               return true;
-            }).pipe(withRequestPermit(this.exceptionBreakpointSemaphore, 'exception-breakpoint'), runDebuggerRequest);
+            }).pipe(withRequestPermit(this.exceptionBreakpointSemaphore, 'exception-breakpoint'), Effect.runPromise);
             if (!reconciled) {
               response.success = false;
               break;

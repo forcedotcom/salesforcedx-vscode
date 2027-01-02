@@ -6,7 +6,8 @@
  */
 
 import { SalesforceId } from '@salesforce/effect-schemas/branded';
-import { type Session } from '@salesforce/sf-core';
+import { type Session, SObjectDmlError } from '@salesforce/sf-core';
+import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { BreakpointService } from '../../../src/core/breakpointService';
 import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
@@ -14,6 +15,13 @@ import * as toolingBreakpoints from '../../../src/core/toolingBreakpoints';
 describe('breakpointService Unit Tests.', () => {
   const bpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000001`);
   const existingBpId = SalesforceId.make(`${toolingBreakpoints.DEBUGGER_BREAKPOINT_ID_PREFIX}000000000002`);
+  const deleteError = new SObjectDmlError({
+    packageName: '@salesforce/sf-core',
+    message: 'Could not delete breakpoint',
+    statusCode: 400,
+    errorCode: 'DELETE_FAILED',
+    sObject: 'ApexDebuggerBreakpoint'
+  });
   const sessionId = SalesforceId.make('07a000000000001');
   const session = {} as Session;
 
@@ -195,31 +203,42 @@ describe('breakpointService Unit Tests.', () => {
   describe('reconcileLineBreakpoints()', () => {
     const fakeUri = 'fake/project/path';
     beforeEach(() => {
-      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
-      vi.spyOn(toolingBreakpoints, 'createLineBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockReturnValue(Effect.succeed(bpId));
+      vi.spyOn(toolingBreakpoints, 'createLineBreakpoint').mockReturnValue(Effect.succeed(bpId));
       vi.spyOn(breakpointService, 'getTyperefFor').mockReturnValue('typeref');
     });
 
     it('Should delete breakpoint if known and not in clientLines.', async () => {
       breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
-      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
+      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]).pipe(Effect.runPromise);
       expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
     });
 
     it('Should create a breakpoint if typeref is found .', async () => {
       breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
 
-      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]);
+      await breakpointService.reconcileLineBreakpoints(session, fakeUri, sessionId, [2, 3]).pipe(Effect.runPromise);
       expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 2);
       expect(toolingBreakpoints.createLineBreakpoint).toHaveBeenCalledWith(session, sessionId, 'typeref', 3);
+    });
+
+    it('Keeps a breakpoint when deletion fails and still creates the next breakpoint', async () => {
+      breakpointService.cacheLineBreakpoint(fakeUri, 1, existingBpId);
+      vi.mocked(toolingBreakpoints.deleteBreakpoint).mockReturnValueOnce(Effect.fail(deleteError));
+
+      const lines = await breakpointService
+        .reconcileLineBreakpoints(session, fakeUri, sessionId, [2])
+        .pipe(Effect.runPromise);
+
+      expect(lines).toEqual(new Set([1, 2]));
     });
   });
 
   describe('reconcileExceptionBreakpoints()', () => {
     beforeEach(() => {
-      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockResolvedValue(bpId);
-      vi.spyOn(toolingBreakpoints, 'createExceptionBreakpoint').mockResolvedValue(bpId);
+      vi.spyOn(toolingBreakpoints, 'deleteBreakpoint').mockReturnValue(Effect.succeed(bpId));
+      vi.spyOn(toolingBreakpoints, 'createExceptionBreakpoint').mockReturnValue(Effect.succeed(bpId));
       (breakpointService as any).exceptionBreakpointCache = {
         get: vi.fn().mockReturnValue(existingBpId),
         set: vi.fn(),
@@ -227,11 +246,13 @@ describe('breakpointService Unit Tests.', () => {
       };
     });
     it('Should delete breakpoint if known and never.', async () => {
-      await breakpointService.reconcileExceptionBreakpoints(session, sessionId, {
-        label: 'fakeFake',
-        typeref: 'test',
-        breakMode: 'never'
-      });
+      await breakpointService
+        .reconcileExceptionBreakpoints(session, sessionId, {
+          label: 'fakeFake',
+          typeref: 'test',
+          breakMode: 'never'
+        })
+        .pipe(Effect.runPromise);
       expect(toolingBreakpoints.deleteBreakpoint).toHaveBeenCalledWith(session, existingBpId);
       expect((breakpointService as any).exceptionBreakpointCache.delete).toHaveBeenCalledWith('test');
       expect((breakpointService as any).exceptionBreakpointCache.set).not.toHaveBeenCalled();
@@ -239,15 +260,32 @@ describe('breakpointService Unit Tests.', () => {
 
     it('Should create breakpoint if not known and always.', async () => {
       (breakpointService as any).exceptionBreakpointCache.get.mockReturnValue(undefined);
-      await breakpointService.reconcileExceptionBreakpoints(session, sessionId, {
-        label: 'fakeFake',
-        typeref: 'test',
-        breakMode: 'always'
-      });
+      await breakpointService
+        .reconcileExceptionBreakpoints(session, sessionId, {
+          label: 'fakeFake',
+          typeref: 'test',
+          breakMode: 'always'
+        })
+        .pipe(Effect.runPromise);
       expect(toolingBreakpoints.deleteBreakpoint).not.toHaveBeenCalled();
       expect(toolingBreakpoints.createExceptionBreakpoint).toHaveBeenCalledWith(session, sessionId, 'test');
       expect((breakpointService as any).exceptionBreakpointCache.delete).not.toHaveBeenCalled();
       expect((breakpointService as any).exceptionBreakpointCache.set).toHaveBeenCalledWith('test', bpId);
+    });
+
+    it('Propagates the original deletion failure without removing the cached breakpoint', async () => {
+      vi.mocked(toolingBreakpoints.deleteBreakpoint).mockReturnValueOnce(Effect.fail(deleteError));
+
+      await expect(
+        breakpointService
+          .reconcileExceptionBreakpoints(session, sessionId, {
+            label: 'fakeFake',
+            typeref: 'test',
+            breakMode: 'never'
+          })
+          .pipe(Effect.runPromise)
+      ).rejects.toBe(deleteError);
+      expect((breakpointService as any).exceptionBreakpointCache.delete).not.toHaveBeenCalled();
     });
   });
 });
